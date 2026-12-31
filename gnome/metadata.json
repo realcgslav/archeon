@@ -1,10 +1,8 @@
 {
   "uuid": "archeon@realcgslav.github.io",
   "name": "Archeon",
-  "description": "A fluffy, sarcastic creature that lives on your desktop and helps through Pi Roam.",
+  "description": "A fluffy, sarcastic creature that lives on your desktop: he climbs your windows, dances to your music, and through Pi Roam he does what you ask.\n\nClipboard: when you write or speak to him he reads the text you have selected and shows it in the bubble, where it can be taken off (Settings, Privacy, turns this off). He reads the clipboard only when your words mention it, and he writes to it when an answer is meant to be copied, and for a moment when he dictates into an app that takes no text directly.\n\nWhat you say to him goes to the model you chose in Pi Roam, a separate program (https://pi.dev). Without it he only plays.",
   "url": "https://github.com/realcgslav/archeon",
   "shell-version": ["51"],
-  "settings-schema": "org.gnome.shell.extensions.archeon",
-  "session-modes": ["user"],
-  "version": 1
+  "settings-schema": "org.gnome.shell.extensions.archeon"
 }

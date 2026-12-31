@@ -8,22 +8,14 @@ archeon talks show ID:n                          one exchange whole, with its co
 import datetime as dt
 import json
 import re
-import sqlite3
 import sys
-from pathlib import Path
 
-from common import DATA, STATE, option, rank, stems, weekday
+from bridge import ask
+from common import STATE, option, rank, stems, weekday
 from common import date as words_of
 
 SKIPPED = STATE / "skipped.json"
-TABLE = "pi.harness.durable:entries"
-stores = {}  # talk: its store, as Archeon's plugin wrote it down
-
-
-def words(content):
-    if isinstance(content, str):
-        return content
-    return "\n".join(p.get("text", "") for p in content or [] if p.get("type") == "text")
+kept = {}  # talk: its exchanges
 
 
 def said(text):
@@ -47,38 +39,8 @@ def turns(talk):
 
 
 def exchanges(talk):
-    """The exchanges of one talk: an input and everything up to the next one."""
-    out, store = [], Path(stores.get(talk) or DATA.with_name("pi") / f"pis/default/workers/{talk}/store.sqlite")
-    if not store.exists():
-        return out
-    try:
-        base = sqlite3.connect(f"file:{store}?mode=ro", uri=True, timeout=5)
-        rows = base.execute(f'select record from "{TABLE}" order by commit_seq').fetchall()
-        base.close()
-    except sqlite3.Error:
-        return out
-    for (raw,) in rows:
-        entry = json.loads(raw)
-        for message in entry.get("model") or []:
-            kind, content = entry.get("kind"), message.get("content")
-            if kind == "pi.harness.input":
-                out.append({"id": f"{talk[:13]}:{len(out) + 1}", "at": (message.get("timestamp") or 0) / 1000, "said": said(words(content)), "answer": "", "did": []})
-            elif not out:
-                continue
-            elif kind == "pi.assistant":
-                text = words(content).strip()
-                if text:
-                    out[-1]["answer"] = text
-                for part in content if isinstance(content, list) else []:
-                    if part.get("type") == "toolCall":
-                        args = part.get("arguments") or {}
-                        out[-1]["did"].append([str(args.get("command") or args.get("path") or json.dumps(args, ensure_ascii=False)), ""])
-            elif kind == "pi.tool-result" and out[-1]["did"]:
-                for call in out[-1]["did"]:
-                    if not call[1]:
-                        call[1] = words(content).strip() or "(no text)"
-                        break
-    return out
+    """The exchanges of one talk, as Archeon's plugin read them in Pi."""
+    return [{"id": f"{talk[:13]}:{n}", "at": t["at"], "said": said(t["said"]), "answer": t["answer"], "did": t["did"]} for n, t in enumerate(kept.get(talk, []), 1)]
 
 
 def clean(command):
@@ -124,12 +86,13 @@ def day_of(text):
 
 def main():
     args = sys.argv[1:]
-    try:
-        known = [t for t in json.loads((STATE / "talks-list.json").read_text()) if re.fullmatch(r"[0-9a-f-]{36}", t["id"])]
-        talks = {t["id"]: t["name"] for t in known}
-        stores.update({t["id"]: t.get("store") for t in known})
-    except (OSError, ValueError, KeyError):
-        sys.exit("There is no list of conversations yet.")
+    if not args:
+        sys.exit(__doc__)
+    found = ask("talks")
+    talks = {t["id"]: t["name"] for t in found["talks"]}
+    kept.update({t["id"]: t["turns"] for t in found["talks"]})
+    if found["later"]:
+        print(f"({found['later']} older conversations aren't read yet; ask again for them)")
     since = option(args, "--since")
     since = dt.datetime.combine(day_of(since), dt.time()).timestamp() if since else 0
     if args[:1] == ["list"]:

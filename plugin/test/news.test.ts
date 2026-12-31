@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "node:test";
 import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
-import { calls, event, folder, ROOT, route, seen, t, withModel, withServer } from "./world.ts";
+import { calls, event, folder, ROOT, refusal, route, seen, t, withModel, withServer } from "./world.ts";
 
 /** What the routes answer, as far as the cases look. */
 type Told = {
@@ -138,7 +138,8 @@ it("needs a recipe for a server with only a search, and says what it has", async
 	put([mail("1")]);
 	await withModel([says(1)]);
 	await server("Work", "search");
-	const failed = await add({ connector: "Work" });
+	const failed = await refusal("watcher", { action: "add", connector: "Work" });
+	assert.deepEqual([failed.status, failed.code], [422, "unusable"]);
 	assert.match(failed.error, /write the recipe/);
 	assert.deepEqual(failed.tools, [
 		{ name: "find", reads: true },
@@ -146,8 +147,14 @@ it("needs a recipe for a server with only a search, and says what it has", async
 	]);
 	const items = { list: "", id: "ref.no", from: "who", subject: "about", text: "bit" };
 	const given = { tool: "find", arguments: { words: "in inbox" }, mode: "check", minutes: 3, items };
-	assert.match((await add({ connector: "Work", recipe: { ...given, tool: "purge" } })).error, /only read/);
-	assert.match((await add({ connector: "Nowhere", recipe: given })).error, /no connector "Nowhere"/);
+	assert.match(
+		(await refusal("watcher", { action: "add", ...{ connector: "Work", recipe: { ...given, tool: "purge" } } }))
+			.error,
+		/only read/,
+	);
+	const gone = await refusal("watcher", { action: "add", ...{ connector: "Nowhere", recipe: given } });
+	assert.match(gone.error, /no connector "Nowhere"/);
+	assert.equal(gone.status, 502);
 	const tried = (await route("POST", "watcher", { action: "try", connector: "Work", recipe: given })) as Told;
 	assert.equal(tried.sample[0].from, "Anna ‹anna1@example.com› ‹x@y.z›");
 	assert.ok(!existsSync(join(folder, "DATA/archeon/watchers/work.json")));
@@ -191,7 +198,10 @@ it("adds, replaces and removes a connector he wrote, only with the text that was
 	assert.match(own!, /^my-tracker-[0-9a-f]{8}$/);
 	const file = join(kept, own!, "server.mjs");
 	assert.equal(readFileSync(file, "utf8"), code);
-	assert.match((await post({ name: "My Tracker", code: `${code}\n`, language: "js", sha256 })).error, /changed since/);
+	assert.match(
+		(await refusal("connector", { name: "My Tracker", code: `${code}\n`, language: "js", sha256 })).error,
+		/changed since/,
+	);
 	const other = code.replaceAll("get_or_create_label", "list_labels");
 	const replaced = await post({
 		name: "my tracker",
@@ -206,9 +216,9 @@ it("adds, replaces and removes a connector he wrote, only with the text that was
 		["Tracker", "global"],
 	]);
 	// Global's own are never his to take away.
-	assert.match((await post({ name: "Tracker", remove: true })).error, /no connector/);
+	assert.match((await refusal("connector", { name: "Tracker", remove: true })).error, /no connector/);
 	assert.deepEqual(await post({ name: "My Tracker", remove: true }), { ok: true });
 	assert.ok(!existsSync(file));
-	assert.match((await post({ name: "../x", command: "/bin/sh" })).error, /name/);
-	assert.match((await post({ name: "x", command: "sh" })).error, /full path/);
+	assert.match((await refusal("connector", { name: "../x", command: "/bin/sh" })).error, /name/);
+	assert.match((await refusal("connector", { name: "x", command: "sh" })).error, /full path/);
 });

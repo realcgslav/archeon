@@ -1,18 +1,34 @@
 // Where Pi is and how to speak to it. Used by the shell and by the preferences, so nothing from the shell in here.
 import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
 import Soup from 'gi://Soup?version=3.0';
 
+// How the archeon command is called in a terminal, where ~/.local/bin is often not in the PATH
+export const COMMAND = '~/.local/bin/archeon';
 export const GUIDE = 'https://github.com/realcgslav/archeon#install';
 const file = (...p) => GLib.build_filenamev([GLib.get_user_config_dir(), 'archeon', ...p]);
-const read = f => {
+const fromDisk = f => {
     try {
         return new TextDecoder().decode(GLib.file_get_contents(f)[1]);
     } catch {
         return '';
     }
 };
+// Pi's plugin and install.sh may write these at any time. The shell, which asks for them again and again and must never wait
+// for a disk, watches the folder and keeps what it read until something in there changes; the preferences just read.
+let kept = null, watch = null;
+const read = f => kept ? kept[f] ??= fromDisk(f) : fromDisk(f);
+export const follow = on => {
+    watch?.cancel();
+    watch = kept = null;
+    if (!on)
+        return;
+    GLib.mkdir_with_parents(file(), 0o700);
+    watch = Gio.File.new_for_path(file()).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, null);
+    watch.connect('changed', () => (kept = {}));
+    kept = {};
+};
 
-// Read each time: Pi's plugin and install.sh may write these after the shell has started
 export const readToken = () => read(file('token')).trim();
 const config = () => {
     try {
@@ -45,8 +61,14 @@ export const call = (http, path, body = null, stop = null) => {
     return new Promise((ok, bad) => http.send_and_read_async(m, GLib.PRIORITY_DEFAULT, stop, (s, r) => {
         try {
             const t = new TextDecoder().decode(s.send_and_read_finish(r).get_data() ?? new Uint8Array());
-            if (m.status_code !== 200)
-                throw Object.assign(new Error(`Pi answered ${m.status_code}`), {status: m.status_code});
+            if (m.status_code !== 200) {
+                // the plugin's refusals say why
+                let said;
+                try {
+                    said = JSON.parse(t).error;
+                } catch {}
+                throw Object.assign(new Error(said ?? `Pi answered ${m.status_code}`), {status: m.status_code, said});
+            }
             ok(JSON.parse(t));
         } catch (e) {
             bad(e);

@@ -3,7 +3,8 @@
 
 archeon doctor              everything
 archeon doctor --needs      only the programs and libraries he needs, with the names of their packages
-archeon doctor --needs --voice    with those that build his ears"""
+archeon doctor --needs --voice    with those that build his ears (exit 3: only these are missing)
+archeon doctor --sources    where Pi has his plugin from, for the installer"""
 import json
 import os
 import re
@@ -18,6 +19,8 @@ from common import CONFIG, DATA, HOME, base
 HERE = Path(__file__).resolve().parents[1]
 UUID = "archeon@realcgslav.github.io"
 SHELLS = json.loads((HERE / "gnome/metadata.json").read_text())["shell-version"]
+# what works when copied into a terminal: ~/.local/bin is often not in its PATH
+CLI = "archeon" if shutil.which("archeon") else "~/.local/bin/archeon"
 bad = soft = 0
 
 
@@ -68,15 +71,20 @@ NEEDS = [
 ]
 
 
+def cargo():
+    """The version of Rust that is here, e.g. '1.80', else ''."""
+    found = re.match(r"cargo (\d+\.\d+)", run("cargo", "--version")[1])
+    return found[1] if found else ""
+
+
 def rust():
-    found = re.match(r"cargo 1\.(\d+)", run("cargo", "--version")[1])
-    return bool(found) and int(found[1]) >= 89
+    return bool(here := cargo()) and tuple(map(int, here.split("."))) >= (1, 89)
 
 
 VOICE = [
-    ("Rust 1.89 or newer: builds his ears", rust, True, "rust", "cargo", "cargo"),
-    ("git: fetches the source of his ears", program("git"), True, "git", "git", "git"),
-    ("curl: fetches the speech models", program("curl"), True, "curl", "curl", "curl"),
+    ("Rust 1.89 or newer: builds his ears", rust, False, "rust", "cargo", "cargo"),
+    ("git: fetches the source of his ears", program("git"), False, "git", "git", "git"),
+    ("curl: fetches the speech models", program("curl"), False, "curl", "curl", "curl"),
 ]
 FAMILIES = {"arch": (0, "sudo pacman -S --needed"), "fedora": (1, "sudo dnf install"), "debian": (2, "sudo apt install")}
 
@@ -92,19 +100,34 @@ def family():
 
 
 def needs(voice):
-    packages, distro = [], family()
+    """Whether everything is here that he can't do without, and everything that builds his ears."""
+    missing, whole, hears = [], True, True
     for what, there, needed, *names in NEEDS + (VOICE if voice else []):
         # without these his ears can't be built, so they are no longer a maybe
-        needed = needed or voice and what.startswith(("g++", "pw-record"))
+        ears = voice and ((what, there, needed, *names) in VOICE or what.startswith(("g++", "pw-record")))
         if there():
             ok(what)
             continue
-        packages += [names[FAMILIES[distro][0]]] if distro else [" / ".join(dict.fromkeys(names))]
-        wrong(what, "", needed)
+        missing.append(names)
+        if what.startswith("Rust") and cargo():
+            what += f" (this one is {cargo()})"
+        if ears and not needed:
+            print(f"  ears  {what}, and isn't here")
+        else:
+            wrong(what, "", needed)
+        whole, hears = whole and (ears or not needed), hears and not ears
+    install(missing)
+    return whole, hears
+
+
+def install(missing):
+    """Says how to install packages, given by their names on Arch, Fedora and Debian."""
+    distro = family()
+    packages = [names[FAMILIES[distro][0]] if distro else " / ".join(dict.fromkeys(names)) for names in missing]
     if packages:
         print("\nTo install what is missing:\n    " + (f"{FAMILIES[distro][1]} {' '.join(packages)}" if distro else "\n    ".join(["(Arch / Fedora / Debian names)", *packages])))
-        if voice and not rust() and distro == "debian":
-            print("If your distribution's Rust is older than 1.89, get it from https://rustup.rs instead of the cargo package.")
+        if any("cargo" in names for names in missing) and (distro != "arch" or cargo()):
+            print("If your distribution's Rust is older than 1.89, get it from https://rustup.rs instead of its package.")
 
 
 # ---- the parts of Archeon
@@ -168,7 +191,7 @@ def brain():
         wrong("Pi Roam isn't installed: it is his brain", "get it from https://pi.dev, then run install.sh again")
         return
     if run(pi, "status")[0] != 0:
-        wrong("Pi isn't running", "pi-roam start")
+        wrong("Pi isn't running", f"{pi if not shutil.which('pi-roam') else 'pi-roam'} start")
         return
     try:
         config = json.loads((CONFIG / "config.json").read_text())
@@ -189,12 +212,21 @@ def brain():
         wrong(f"his plugin in Pi doesn't answer at {url}: {error}", f"run {HERE}/install.sh, then look at: pi-roam plugin list")
         return
     ok(f"Pi, with his plugin, at {url}")
-    ok(f"{len(models)} models to think with") if models else wrong("Pi has no model yet", f"open {url} and sign in to a model provider")
+    ok(f"{len(models)} models to think with") if models else wrong("Pi has no model yet, so he can't think", "pi-roam login --link gives a link into Pi; sign in to a model provider there")
     for one in connectors:
         state = one.get("status")
         ok(f"connector {one.get('name')}, {one.get('tools')} tools") if state == "connected" else wrong(f"connector {one.get('name')}: {'needs you to sign in' if state == 'signIn' else state}", f"open {url}", False)
     if not connectors:
-        print("  --    no connectors yet (mail, issues, home...): archeon mail setup, or add an MCP server in Pi")
+        print(f"  --    no connectors yet (mail, issues, home...): {CLI} mail setup, or add an MCP server in Pi")
+
+
+def sources():
+    """The sources of Pi whose plugin is his, one in a line: dir:/a/folder, git:..., npm:..."""
+    try:
+        found = json.loads(run("pi-roam", "plugin", "sources", "--json", timeout=30)[1])["sources"]
+        print("\n".join(one["source"] for one in found if "realcgslav.archeon" in (one.get("plugins") or [])))
+    except (ValueError, KeyError, TypeError):
+        pass
 
 
 def ears():
@@ -202,26 +234,34 @@ def ears():
     if (voice / "rhythm").exists():
         ok("a sense of rhythm")
     else:
-        wrong("he can't dance to music", "archeon voice --rhythm", False)
+        wrong("he can't dance to music", f"{CLI} voice --rhythm", False)
     try:
         lines = [line.split() for line in (voice / "models/languages").read_text().splitlines()]
     except OSError:
         lines = []
     if not (voice / "hear").exists() or not lines:
-        wrong("he can't hear you (typing works)", "archeon voice --languages en", False)
+        wrong("he can't hear you (typing works)", f"{CLI} voice --languages en", False)
+        # said here, because only somebody who wants ears needs these
+        lacking = [(what, names) for what, there, _, *names in NEEDS + VOICE if (what.startswith(("g++", "pw-record")) or (what, there, _, *names) in VOICE) and not there()]
+        if lacking:
+            print("          first install what builds them: " + ", ".join(what.split(":")[0] for what, _ in lacking))
+            install([names for _, names in lacking])
     elif lost := [f for f in [*(x[1] for x in lines), "silero_vad.onnx", "tinylid.bin"] if not (voice / "models" / f).exists()]:
-        wrong(f"files of his ears are missing: {', '.join(lost)}", "archeon voice")
+        wrong(f"files of his ears are missing: {', '.join(lost)}", f"{CLI} voice")
     else:
         ok(f"ears, for {', '.join(x[0] for x in lines)}")
 
 
 def main():
     args = set(sys.argv[1:])
-    if args - {"--needs", "--voice"}:
+    if args - {"--needs", "--voice", "--sources"}:
         sys.exit(__doc__)
+    if "--sources" in args:
+        sources()
+        return
     if "--needs" in args:
-        needs("--voice" in args)
-        sys.exit(bad > 0)
+        whole, hears = needs("--voice" in args)
+        sys.exit(0 if whole and hears else 3 if whole else 1)
     for title, check in (("Programs and libraries", lambda: needs(False)), ("Desktop", desktop), ("Command line", command), ("Brain", brain), ("Voice", ears)):
         print(f"\n{title}" if title != "Programs and libraries" else title)
         check()

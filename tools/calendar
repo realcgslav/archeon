@@ -6,9 +6,11 @@ archeon calendar 14              the next days (60 at most)
 archeon calendar 14 ids          the same with the ids that remove needs
 archeon calendar list            which calendars there are, and which can be written to
 archeon calendar add 'title' FROM [TO] [--calendar 'name'] [--place 'where'] [--notes 'text']
-    whole days: 2026-12-31, or several: 2027-03-12 2027-03-14 (both included)
+    whole days: 2027-03-12, or several: 2027-03-12 2027-03-14 (both included)
     with times: '2027-01-05 16:00' '2027-01-05 17:30' (without an end: one hour)
-archeon calendar remove ID       removes an event; a repeating one whole, with all its dates"""
+archeon calendar remove ID       removes an event; a repeating one whole, with all its dates
+archeon calendar show ID         the event as JSON, for the question before it is removed"""
+import json
 import re
 import sys
 from datetime import date, datetime, timedelta
@@ -83,7 +85,7 @@ def moment(text):
             return at.date() if form == "%Y-%m-%d" else at
         except ValueError:
             pass
-    stop(f"I don't understand the date “{text}”. Give 2026-12-31 or '2027-01-05 16:00'.")
+    stop(f"I don't understand the date “{text}”. Give 2027-03-12 or '2027-01-05 16:00'.")
 
 
 def ical(at):
@@ -153,13 +155,35 @@ def add(args):
     print(f"Added: {title}, {when} [{source.get_display_name()}]  id={source.get_uid()}/{uid}")
 
 
-def drop(key):
+def find(key):
     place, _, uid = key.removeprefix("id=").partition("/")
     source = registry.ref_source(place)
     if not source or not uid:
         stop("There is no such id. Take it from `archeon calendar 14 ids`.")
     client = connect(source)
-    _, event = client.get_object_sync(uid, None, None)
+    return source, client, uid, client.get_object_sync(uid, None, None)[1]
+
+
+def tell(key):
+    source, client, _, event = find(key)
+
+    def text(at, whole_end=False):
+        if at is None or at.is_null_time():
+            return None
+        if at.is_date():
+            # a calendar ends whole days on the first day after them
+            return str(date(at.get_year(), at.get_month(), at.get_day()) - timedelta(days=whole_end))
+        zone = at.get_timezone()
+        if zone is None and at.get_tzid():
+            zone = client.get_timezone_sync(at.get_tzid(), None)[1]
+        return f"{datetime.fromtimestamp(at.as_timet_with_zone(zone) if zone else at.as_timet()):%Y-%m-%d %H:%M}"
+
+    repeats = event.get_first_property(ICalGLib.PropertyKind.RRULE_PROPERTY) is not None
+    print(json.dumps({"title": event.get_summary() or "", "from": text(event.get_dtstart()), "to": text(event.get_dtend(), True), "calendar": source.get_display_name(), "repeats": repeats}))
+
+
+def drop(key):
+    source, client, uid, event = find(key)
     client.remove_object_sync(uid, None, ECal.ObjModType.ALL, ECal.OperationFlags.NONE, None)
     print(f"Removed: {event.get_summary()} [{source.get_display_name()}]")
 
@@ -178,6 +202,8 @@ try:
         add(args[1:])
     elif args[0] == "remove" and len(args) == 2:
         drop(args[1])
+    elif args[0] == "show" and len(args) == 2:
+        tell(args[1])
     else:
         stop(__doc__)
 except gi.repository.GLib.Error as error:

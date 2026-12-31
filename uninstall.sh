@@ -32,9 +32,15 @@ fi
 if command -v pi-roam > /dev/null && pi-roam status > /dev/null 2>&1; then
   # while the plugin is still there to be asked
   [ ! -s "$config/token" ] || run "$here/bin/archeon" mail remove || true
-  if grep -qF "\"dir:$here/plugin\"" <<< "$(pi-roam plugin sources --json 2> /dev/null)"; then
-    run pi-roam plugin remove "$here/plugin" || echo "  note: Pi didn't remove the plugin. Try: pi-roam plugin remove $here/plugin"
-  fi
+  # this copy's, or that of a folder that was moved or deleted since
+  while IFS= read -r source; do
+    at=${source#dir:}
+    if [ "$at" = "$here/plugin" ] || { [ "$at" != "$source" ] && [ ! -e "$at" ]; }; then
+      run pi-roam plugin remove "$at" < /dev/null || echo "  note: Pi didn't remove the plugin. Try: pi-roam plugin remove $at"
+    elif [ -n "$source" ]; then
+      echo "  note: Pi has his plugin from $source, so that one stays."
+    fi
+  done < <("$here/tools/doctor" --sources)
 else
   echo "  note: Pi isn't running, so his plugin stays in it. Later: pi-roam start && pi-roam plugin remove $here/plugin"
 fi
@@ -50,13 +56,14 @@ for key in ("enabled-extensions", "disabled-extensions"):
         shell.set_strv(key, [u for u in now if u != sys.argv[1]])
 Gio.Settings.sync()
 END
-# only links that lead here are ours
+# only links that lead here are ours, and those that lead nowhere any more: he was moved
 for link in "$data/gnome-shell/extensions/$uuid" "$HOME/.local/bin/archeon"; do
   if [ -L "$link" ]; then
-    case $(realpath -m "$link") in "$here"/*) run rm -f "$link" ;; *) echo "  note: $link belongs to another copy, so it stays." ;; esac
+    case $([ -e "$link" ] && realpath "$link") in '' | "$here"/*) run rm -f "$link" ;; *) echo "  note: $link belongs to another copy, so it stays." ;; esac
   fi
 done
-run rm -rf "$data/archeon/voice" "$cache/voice-build"
+# the cache holds pictures of windows he looked at, and only he himself cleaned them up
+run rm -rf "$data/archeon/voice" "$cache"
 run rm -f "$here/gnome/schemas/gschemas.compiled"
 if [ -n "$purge" ]; then
   run rm -rf "$config" "$state" "$data/archeon"/{memory,scratch,watchers,connectors}

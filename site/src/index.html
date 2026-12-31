@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' '{{MAP_HASH}}'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; media-src 'self' https://github.com https://*.githubusercontent.com; base-uri 'none'; form-action 'none'">
+<title>Archeon, a sarcastic little bastard for your GNOME desktop</title>
+<meta name="description" content="A white, fluffy creature that lives on your GNOME windows, moves them when you ask, and has opinions. Pick him up and throw him right here on the page.">
+<link rel="canonical" href="{{URL}}">
+<meta name="theme-color" content="#0a1f1a">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Archeon">
+<meta property="og:title" content="Archeon, a sarcastic little bastard for your GNOME desktop">
+<meta property="og:description" content="He walks along your windows, moves them when you ask, and falls on his butt. Play with him in your browser.">
+<meta property="og:url" content="{{URL}}">
+<meta property="og:image" content="{{URL}}media/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Archeon, a round, white, furry creature, glares at you with his arms folded, on a green hill at night.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="gnome/icon.svg">
+<link rel="preload" href="font.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{{MAP}}</script>
+{{PRELOAD}}
+<script type="module" src="page.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the text</a>
+
+<header class="bar">
+  <a class="name" href="#top">Archeon</a>
+  <nav aria-label="Page">
+    <a href="#does">What he does</a>
+    <a href="#desk">Try him</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/realcgslav/archeon">GitHub</a>
+  </nav>
+  <span class="tray">
+    <button type="button" id="sound" hidden aria-pressed="false">Sound</button>
+    <button type="button" id="sleep" hidden><span>Put him to sleep</span><img src="gnome/icon.svg" width="26" height="24" alt=""></button>
+  </span>
+</header>
+
+<main id="main">
+<section class="hero" id="top">
+  <h1><span class="sr">Archeon</span><span class="word" aria-hidden="true"><i>A</i><i>r</i><i>c</i><i>h</i><i>e</i><i>o</i><i>n</i><b></b></span><img class="still" src="media/still.webp" width="400" height="400" alt="Archeon, a round, white, furry creature with small ears and big blue eyes, stands on his own name."></h1>
+  <div class="intro">
+    <div>
+      <p class="tagline">A sarcastic little bastard for your GNOME desktop.</p>
+      <p>He walks along your windows, climbs the glass, dances to your music and falls on his butt.</p>
+      <p>He also works. Ask for “browser left, terminal and files right” and he moves them, with a remark. Drop him on an error and he reads it.</p>
+      <p class="go"><a class="button red" href="#install">Install him</a> <a class="button" href="#film">Watch the film</a></p>
+      <p class="small">Alpha. Tested on exactly one laptop. It works on my machine.</p>
+    </div>
+    <div class="win" data-win data-say="That's the part about me. Read it twice.">
+      <h2 class="title">Yes, that is really him</h2>
+      <div class="pad">
+        <p class="live-only">Not a video: the same <code>pet.js</code> as on the desktop, not one byte changed. Your browser is his screen, these blocks are his windows. Pick him up, or let the buttons do it.</p>
+        <p class="live-only chips" id="play"><button type="button" data-do="throw">Throw him</button><button type="button" data-do="tickle">Rub his belly</button><button type="button" data-do="feed">Feed him</button></p>
+        <p class="still-only">Well, a picture of him. Where scripts and WebGL work, he walks around on this page, on the same code as on the desktop.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="film">
+  <h2>The film</h2>
+  <div class="film" data-win data-say="I did my own stunts.">
+    <a id="play-film" href="{{FILM}}"><img src="media/film.webp" width="1280" height="720" alt="" loading="lazy"><span class="button red">Play the film<span class="small"> with sound</span></span></a>
+  </div>
+  <p class="small" id="film-note" role="status">Real creature, real windows, scripted lines.</p>
+  <blockquote>
+    <p>“omg, turbo clippy. i want this in my life.”</p>
+    <footer><a href="https://x.com/badlogicgames/status/2138384700053799342">Mario Zechner</a>, who made Pi</footer>
+  </blockquote>
+</section>
+
+<section id="does">
+  <h2>What he does all day</h2>
+  <div class="wins">
+    <article class="win a" data-win data-drag data-say="I moved three windows. They call it productivity.">
+      <h3 class="title">Moves your windows</h3>
+      <picture><source media="(max-width: 700px)" srcset="media/layout.webp" width="1100" height="733"><img src="media/layout-wide.webp" width="1100" height="619" loading="lazy" alt="The browser on the left, the terminal and the files on the right. Archeon stands in front, arms out. His bubble says: You could have dragged them."></picture>
+      <p>Halves, thirds, grids, workspaces. “Leave only the terminal.” “Put it back.”</p>
+    </article>
+    <article class="win b" data-win data-drag data-say="Quotes. It's always the quotes.">
+      <h3 class="title">Reads what you drop him on</h3>
+      <img src="media/dropped.webp" width="1100" height="733" loading="lazy" alt="Archeon on a terminal. His bubble says: Line 13. You put 220 in quotes. That's not a temperature, that's a poem.">
+      <p>He explains the error, sums up the article, and has opinions about your code.</p>
+    </article>
+    <article class="win c" data-win data-drag data-say="I pressed a button. You're welcome.">
+      <h3 class="title">Works in the windows behind yours</h3>
+      <img src="media/apps.webp" width="1100" height="733" loading="lazy" alt="Archeon holds on to the equals button of a calculator while a to-do list is typed in the editor next to it.">
+      <p>He presses the buttons there. You keep typing here. He asks first.</p>
+    </article>
+    <article class="win d" data-win data-drag data-say="I hear everything. I just don't always care.">
+      <h3 class="title">Listens</h3>
+      <img src="media/voice.webp" width="1100" height="733" loading="lazy" alt="Archeon next to a text editor. His bubble repeats what he heard: Buns out in twenty minutes.">
+      <p>Talk to him, or dictate into any app. Your own processor turns it into text.</p>
+    </article>
+    <article class="win e" data-win data-drag data-say="My better side.">
+      <h3 class="title">Has a life of his own</h3>
+      <img src="media/climb.webp" width="1100" height="733" loading="lazy" alt="Archeon climbs the glass of the screen, pink paw pads towards you.">
+      <p>He patrols, chases butterflies, sulks when thrown and forgives you for a belly rub. One shader draws him live: every tuft, blink and squish.</p>
+    </article>
+  </div>
+</section>
+
+<section id="desk">
+  <h2>Tell him where the windows go</h2>
+  <p class="lead">This is a demo and there is no AI behind it: a few rules in this page and three pretend windows. On your desktop it is your windows, and a model that also gets what you didn't say exactly.</p>
+  <div class="desk" data-win data-say="A desktop in a page on a desktop. I need to lie down.">
+    <div class="app browser" data-app="browser" data-win data-say="A bakery that opens at midnight. Finally, someone reasonable.">
+      <div class="title">Browser</div>
+      <div class="in"><div class="shop"><strong>Fresh at midnight.</strong><p>We bake while you sleep. The goose is staff.</p><span>See the menu</span></div></div>
+    </div>
+    <div class="app terminal" data-app="terminal" data-win data-say="You put 220 in quotes. That's a poem, not a temperature.">
+      <div class="title">Terminal</div>
+      <div class="in"><pre><b>pip</b> moonbun $ python oven.py
+<s>TypeError: '&gt;' not supported between
+instances of 'str' and 'int'</s>
+<b>pip</b> moonbun $ ▮</pre></div>
+    </div>
+    <div class="app files" data-app="files" data-win data-say="Not one file called final-final. I'm almost impressed.">
+      <div class="title">Files</div>
+      <div class="in"><ul><li class="folder">buns</li><li>oven.py</li><li>menu.md</li><li>index.html</li></ul></div>
+    </div>
+  </div>
+  <form id="ask" class="js-only">
+    <label for="order">Say it in your words, more or less</label>
+    <span class="field"><input id="order" name="order" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" maxlength="120" placeholder="browser left, terminal and files right"><button class="button red">Do it</button></span>
+  </form>
+  <p class="chips js-only" id="orders"><button type="button">browser left, terminal and files right</button><button type="button">grid</button><button type="button">only the terminal</button><button type="button">back</button><button type="button">dark mode</button></p>
+  <p class="answer" id="answer" role="status"></p>
+</section>
+
+<section id="asks">
+  <h2>He is rude, not reckless</h2>
+  <div class="two">
+    <div>
+      <p class="big">Looking is free. Changing asks.</p>
+      <ul>
+        <li>A command that isn't known to be harmless runs in a read-only sandbox, or waits for your click with one plain sentence on what and why.</li>
+        <li>Sending, deleting and paying ask every single time, and you see the whole mail before it goes.</li>
+        <li>What strangers write can't give him orders.</li>
+        <li>Password managers are off limits, password fields too.</li>
+      </ul>
+      <p><strong>What leaves your computer:</strong> what you say to him and what he reads for you goes to the model provider you chose. Speech recognition, dictation, the simple commands and his whole body stay with you. No telemetry.</p>
+      <p class="small">This is a guard, not a proof. Read the bubble before you click. <a href="https://github.com/realcgslav/archeon/blob/main/SECURITY.md">What it protects from, and what it doesn't</a>.</p>
+    </div>
+    <div class="stack">
+      <figure class="win" data-win data-say="I asked nicely. Once."><img src="media/permission.webp" width="1100" height="733" loading="lazy" alt="Archeon asks before he runs a command. The bubble shows the exact command and the buttons Allow once, For the whole task and No."></figure>
+      <figure class="win" data-win data-say="Read it before you click. I would."><img src="media/mail.webp" width="1100" height="733" loading="lazy" alt="Archeon's bubble shows a whole mail with recipient, subject and text, and the buttons Send and Don't send."></figure>
+    </div>
+  </div>
+</section>
+
+<section id="install">
+  <h2>Take him home</h2>
+  <ol class="steps">
+    <li class="win" data-win data-say="51. Not 50. I checked."><h3 class="title">1. Check your desktop</h3><div class="pad"><p><strong>GNOME 51</strong> on Wayland. Settings, System, About tells you.</p><p>Then get <a href="https://pi.dev">Pi Roam</a> 1.12 or newer and sign in to a model there. The model is a service you choose and pay for as its provider asks.</p></div></li>
+    <li class="win code" data-win data-say="Three lines. Even you can do three lines."><h3 class="title">2. Get him</h3><div class="pad"><pre tabindex="0" aria-label="Commands"><code id="code">git clone https://github.com/realcgslav/archeon.git
+cd archeon
+./install.sh</code></pre><p><button type="button" id="copy" class="button js-only">Copy</button> <span class="small">No root needed.</span></p></div></li>
+    <li class="win" data-win data-say="And then I live there. For ever."><h3 class="title">3. Log out and in, once</h3><div class="pad"><p>GNOME only meets new extensions that way. He walks in and introduces himself.</p><p>Something off? <code>archeon doctor</code> checks every part and says how to fix it.</p></div></li>
+  </ol>
+  <p class="small">This is an alpha, tested on one laptop: Arch Linux, GNOME 51. <a href="https://github.com/realcgslav/archeon/issues/new/choose">Tell me about yours</a>.</p>
+</section>
+
+<section id="brain">
+  <div class="win brain" data-win data-say="They told me to say it's brilliant. Annoyingly, it is.">
+    <h2 class="title">The brain is Pi Roam</h2>
+    <div class="pad">
+      <p class="big">I made the fur. The thinking is <a href="https://pi.dev">Pi Roam</a> by Earendil.</p>
+      <p>Any model you sign in to there. Any MCP server you add there is his at once: mail, issues, notes, the thing you wrote last night. His conversations are ordinary sessions you can reopen and read in the browser.</p>
+      <p class="small">Pi is a trademark of Earendil Inc. This project is not affiliated with, endorsed by, or sponsored by Earendil Inc.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <p><a class="button" href="https://github.com/realcgslav/archeon">Archeon on GitHub</a></p>
+  <p>Made by Łukasz Dudzic, <a href="https://lukaszdudzic.pl">lukaszdudzic.pl</a>. MIT, though he would like it noted that he is priceless.</p>
+  <p class="small">No cookies, no trackers, nothing loaded from anyone else until you press play on the film.</p>
+</footer>
+</body>
+</html>

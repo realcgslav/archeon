@@ -27,8 +27,9 @@ import { McpServerKind } from "@earendil-works/pi-roam/v1/mcp";
 import { makeWorkspace, OneThing, type ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { onlyReads, wordsOf } from "./connectors.ts";
-import { readJson, SCRATCH, STATE, WATCHERS, writePrivate } from "./paths.ts";
+import { readJson, STATE, WATCHERS, writePrivate } from "./paths.ts";
 import { archeonPlugin } from "./plugin.ts";
+import { Refused } from "./refused.ts";
 import type { Lang } from "./texts.ts";
 import {
 	type Answer,
@@ -68,6 +69,8 @@ type Found = Item & { readonly connector: string; readonly watcher: string; read
 
 /** Who asks: no person did. */
 const AUTHOR = { kind: "plugin", plugin: archeonPlugin.name, name: "Archeon" } as const;
+/** Where they are judged: an empty folder, so no file he may write speaks to the judge. */
+const BENCH = join(STATE, "judge");
 const KEPT = join(STATE, "watchers.json");
 /** Conversations judging news, so those a restart left behind are deleted. */
 const JUDGES = join(STATE, "news-sessions.json");
@@ -139,17 +142,19 @@ async function serverOf(wanted: string, id: string | undefined, workspace: Works
 	const row = rows.findLast((each) => !each.hidden && (id === undefined ? same(each.name) : each.thing === id));
 	const thing = row === undefined ? undefined : idOf(McpServerKind, row);
 	if (row === undefined || thing === undefined)
-		throw new Error(
+		throw new Refused(
+			"unavailable",
 			id === undefined
 				? `no connector "${wanted}"; there are: ${rows.map(({ name }) => name).join(", ") || "none"}`
 				: `the connector "${wanted}" this was made for is gone from Pi: add the watcher again`,
 		);
 	const server = withTicks(await root.get(McpServerKind.contract, { workspace, thing }), "use");
-	if (server === undefined) throw new Error(`may not use the connector "${row.name}"`);
+	if (server === undefined) throw new Refused("unavailable", `may not use the connector "${row.name}"`);
 	const soon = withAbortSignal(AbortSignal.timeout(12_000), root);
 	const tools = await until(server.tools, (list) => list.length > 0, soon).catch(() => {
 		const status = server.status.value.kind;
-		throw new Error(
+		throw new Refused(
+			"unavailable",
 			status === "signIn" ? `"${row.name}" waits for a sign-in in Pi` : `"${row.name}" isn't connected (${status})`,
 		);
 	});
@@ -159,8 +164,9 @@ async function serverOf(wanted: string, id: string | undefined, workspace: Works
 		tools: tools.map(({ name, description }) => ({ name, description, schema: server.inputSchemas.value[name] })),
 		call: async (tool, args) => {
 			// Judged at every call, with the arguments as they go out.
-			if (!onlyReads(row.name, tool, args)) throw new Error(`${tool} doesn't plainly only read`);
-			if (!tools.some(({ name }) => name === tool)) throw new Error(`"${row.name}" has no tool ${tool}`);
+			if (!onlyReads(row.name, tool, args)) throw new Refused("unusable", `${tool} doesn't plainly only read`);
+			if (!tools.some(({ name }) => name === tool))
+				throw new Refused("unusable", `"${row.name}" has no tool ${tool}`);
 			return answerOf(await server.call({ tool, arguments: { ...args } }, root));
 		},
 	};
@@ -307,7 +313,7 @@ export function newsroom({ runtime, tell, place, model }: NewsParts) {
 			if (chosen === undefined) return undefined;
 			// This device's one thing implements the machine interface.
 			const device = (await root.get(OneThing, { kind: ThisDevice.name })).thing.value as MachineId;
-			mkdirSync(SCRATCH, { recursive: true, mode: 0o700 });
+			mkdirSync(BENCH, { recursive: true, mode: 0o700 });
 			const made = await makeWorkspace(
 				things,
 				SessionWorkspace,
@@ -316,7 +322,7 @@ export function newsroom({ runtime, tell, place, model }: NewsParts) {
 					name: "News in the background",
 					input: {
 						model: chosen,
-						location: { kind: "folder", location: { machine: device, folder: SCRATCH as TypedPath } },
+						location: { kind: "folder", location: { machine: device, folder: BENCH as TypedPath } },
 					},
 					by: { kind: "person", person },
 				},
@@ -421,36 +427,34 @@ export function newsroom({ runtime, tell, place, model }: NewsParts) {
 	};
 }
 
+/** A recipe that works. */
 export type Tried = {
-	readonly recipe?: Recipe;
+	readonly recipe: Recipe;
 	/** What the recipe finds in the answer. */
 	readonly items: readonly Item[];
-	/** Why it can't be saved. */
-	readonly error?: string;
-	/** What to know, though it can. */
+	/** What to know about it. */
 	readonly note?: string;
-	/** The answer's beginning, to write a recipe by. */
+	/** The answer's beginning, when the recipe found nothing to show in it. */
 	readonly answer?: string;
-	readonly tools: readonly { readonly name: string; readonly reads: boolean }[];
 };
 
 async function tried(server: Server, given: unknown): Promise<Tried> {
 	const tools = server.tools.map(({ name }) => ({ name, reads: onlyReads(server.name, name, {}) }));
-	const none = { items: [], tools };
+	/** Why it can't be saved, with what a recipe could be written by. */
+	const no = (why: string, answer?: string): Refused =>
+		new Refused("unusable", why, { tools, ...(answer === undefined ? {} : { answer }) });
 	const own = typeof given === "object" && given !== null && !Array.isArray(given);
 	const guess = own ? undefined : guessed(server.name, server.tools);
-	if (!own && guess === undefined)
-		return { ...none, error: "I can't tell by myself which tool brings news here: write the recipe" };
+	if (!own && guess === undefined) throw no("I can't tell by myself which tool brings news here: write the recipe");
 	const draft = own
 		? ({ ...given, connector: server.name, server: server.id } as unknown)
 		: { ...guess, connector: server.name, server: server.id, items: { list: "", id: "id" } };
 	const checked = recipeOf(draft);
-	if (typeof checked === "string") return { ...none, error: checked };
+	if (typeof checked === "string") throw no(checked);
 	// Two seconds are enough to see an answer's shape: a waiting tool isn't waited for.
 	const answer = await server.call(checked.tool, argumentsOf(checked, undefined, 2));
 	const shown = plainText(answer.data === undefined ? answer.text : JSON.stringify(answer.data, null, 1), 3_000);
-	if (answer.failed)
-		return { ...none, error: `${checked.tool} failed: ${plainText(answer.text, 300)}`, answer: shown };
+	if (answer.failed) throw no(`${checked.tool} failed: ${plainText(answer.text, 300)}`, shown);
 	let recipe = checked;
 	let note: string | undefined;
 	if (!own) {
@@ -477,12 +481,11 @@ async function tried(server: Server, given: unknown): Promise<Tried> {
 		items = [withRead(recipe, first!, one), ...(await readAll(recipe, items.slice(1), server))];
 	}
 	const again = recipeOf(recipe);
-	if (typeof again === "string") return { ...none, error: again, answer: shown };
+	if (typeof again === "string") throw no(again, shown);
 	const empty = items.length === 0;
 	return {
 		recipe: again,
 		items,
-		tools,
 		...(empty && own ? { note: "the recipe finds nothing in this answer; fine if there is no news now" } : {}),
 		...(note === undefined ? {} : { note }),
 		...(empty || items.every(({ from, subject }) => from === "" && subject === "") ? { answer: shown } : {}),

@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+// Builds the page into site/dist. Plain Node, nothing to install: `site/build`, then serve that folder.
+// Archeon himself comes from gnome/, copied byte for byte; the import map gives his GNOME imports small stand-ins for the browser.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const here = import.meta.dirname, root = path.dirname(here), src = path.join(here, 'src'), out = path.join(here, 'dist');
+const URL_ = 'https://realcgslav.github.io/archeon/';
+const FILM = 'https://github.com/realcgslav/archeon/releases/latest/download/archeon.mp4';
+const LIMIT = 1.5e6;
+const FROM_GNOME = ['pet.js', 'shader.js', 'locale/en.js', 'icon.svg', 'icon-sleep.svg'];
+const MAP = {imports: {
+    'gi://Clutter': './stand-in/clutter.js',
+    'gi://Cogl': './stand-in/cogl.js',
+    'gi://GLib': './stand-in/glib.js',
+    'gi://GObject': './stand-in/gobject.js',
+    'gi://Meta': './stand-in/meta.js',
+    'gi://St': './stand-in/st.js',
+    'resource:///org/gnome/shell/ui/main.js': './stand-in/main.js',
+}};
+const problems = [];
+const copy = (from, to) => {
+    fs.mkdirSync(path.dirname(to), {recursive: true});
+    fs.copyFileSync(from, to);
+};
+
+fs.rmSync(out, {recursive: true, force: true});
+fs.cpSync(src, out, {recursive: true});
+for (const f of FROM_GNOME)
+    copy(path.join(root, 'gnome', f), path.join(out, 'gnome', f));
+
+// Only the sounds of play; his own soft steps are not heard on a page
+for (const f of fs.readdirSync(path.join(root, 'gnome/sounds')).filter(n => /^(giggle|gulp|land|munch|pat|poke|stomp|thud|whoosh)-\d+\.ogg$/.test(n)))
+    copy(path.join(root, 'gnome/sounds', f), path.join(out, 'gnome/sounds', f));
+const COUNT = Object.fromEntries([.../COUNT = \{(.+?)\}/.exec(fs.readFileSync(path.join(src, 'sounds.js'), 'utf8'))[1].matchAll(/(\w+): (\d+)/g)].map(m => [m[1], +m[2]]));
+for (const [name, n] of Object.entries(COUNT)) {
+    if (!fs.existsSync(path.join(out, `gnome/sounds/${name}-${n}.ogg`)))
+        problems.push(`sounds.js wants ${name}-${n}.ogg, gnome/sounds has none`);
+}
+
+// If the extension starts to use more of GNOME than the stand-ins know, say it here instead of breaking in a browser
+for (const f of FROM_GNOME.filter(n => n.endsWith('.js'))) {
+    const code = fs.readFileSync(path.join(root, 'gnome', f), 'utf8');
+    for (const [, what] of code.matchAll(/^import .* from '([^.'][^']*)'/gm)) {
+        if (!MAP.imports[what])
+            problems.push(`gnome/${f} imports ${what}, which has no stand-in`);
+    }
+    for (const lib of ['Clutter', 'Cogl', 'GLib', 'GObject', 'Meta', 'St']) {
+        const known = (await import(path.join(src, 'stand-in', `${lib.toLowerCase()}.js`))).default;
+        for (const name of new Set([...code.matchAll(new RegExp(`\\b${lib}\\.(\\w+)`, 'g'))].map(m => m[1]))) {
+            if (!(name in known))
+                problems.push(`gnome/${f} uses ${lib}.${name}, which the stand-in doesn't have`);
+        }
+    }
+}
+
+const social = path.join(root, 'docs/media/social.png');
+if (fs.existsSync(social))
+    copy(social, path.join(out, 'media/social.png'));
+else
+    console.warn('! docs/media/social.png is missing, so links to the page will have no picture');
+
+const map = JSON.stringify(MAP), hash = `sha256-${crypto.createHash('sha256').update(map).digest('base64')}`;
+const page = path.join(out, 'index.html');
+// all modules at once, instead of one discovering the next
+const preload = ['pet.js', 'shader.js', 'locale/en.js'].map(f => `gnome/${f}`).concat(['desk.js', 'drag.js', 'sounds.js'], Object.values(MAP.imports).map(f => f.slice(2))).map(f => `<link rel="modulepreload" href="${f}">`).join('\n');
+const html = fs.readFileSync(page, 'utf8').replaceAll('{{MAP}}', map).replaceAll('{{PRELOAD}}', preload).replaceAll('{{MAP_HASH}}', hash).replaceAll('{{URL}}', URL_).replaceAll('{{FILM}}', FILM);
+fs.writeFileSync(page, html);
+fs.writeFileSync(path.join(out, '.nojekyll'), '');
+
+for (const [, link] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
+    if (link.startsWith('#') ? !html.includes(`id="${link.slice(1)}"`) : !/^\w+:/.test(link) && !fs.existsSync(path.join(out, link)))
+        problems.push(`index.html points to ${link}, which isn't there`);
+}
+
+// What a visitor loads without touching anything: neither the sounds nor the picture for social networks
+const files = fs.readdirSync(out, {recursive: true, withFileTypes: true}).filter(d => d.isFile()).map(d => path.join(d.parentPath, d.name));
+const size = files.filter(f => !/social\.png$|\.ogg$/.test(f)).reduce((s, f) => s + fs.statSync(f).size, 0);
+if (size > LIMIT)
+    problems.push(`the page weighs ${(size / 1e6).toFixed(2)} MB, the limit is ${LIMIT / 1e6}`);
+if (problems.length) {
+    console.error(problems.map(p => `✗ ${p}`).join('\n'));
+    process.exit(1);
+}
+console.log(`site/dist: ${files.length} files, the page weighs ${(size / 1e3).toFixed(0)} kB uncompressed`);

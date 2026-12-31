@@ -39,6 +39,15 @@ export class Brain {
         return this._call('connectors');
     }
 
+    // Whether Pi has a model at all; unknown counts as yes, so that nobody is told a wrong thing
+    async thinks() {
+        try {
+            return (await this._call('models')).models?.length !== 0;
+        } catch {
+            return true;
+        }
+    }
+
     fresh() {
         return this._call('fresh', {});
     }
@@ -216,7 +225,19 @@ const writeText = (f, t) => {
     GLib.file_set_contents(GLib.build_filenamev([STATE, f]), t);
 };
 export const lastSeen = () => +readText('seen') || 0;
-export const markSeen = () => writeText('seen', String(Date.now()));
+// Whether anybody ever talked to him: his plugin keeps the conversation there
+export const talked = () => GLib.file_test(GLib.build_filenamev([STATE, 'talks.json']), GLib.FileTest.EXISTS);
+// Every two minutes, so the shell doesn't wait for the disk
+export const markSeen = () => {
+    GLib.mkdir_with_parents(STATE, 0o700);
+    Gio.File.new_for_path(GLib.build_filenamev([STATE, 'seen'])).replace_contents_bytes_async(new GLib.Bytes(new TextEncoder().encode(String(Date.now()))), null, false, Gio.FileCreateFlags.NONE, null, (f, r) => {
+        try {
+            f.replace_contents_finish(r);
+        } catch (e) {
+            console.log(`archeon: ${e.message}`);
+        }
+    });
+};
 
 // The list from tools/remind. The clock counts real time, so what was missed while the computer slept rings right away.
 export class Reminders {
@@ -226,11 +247,21 @@ export class Reminders {
         this._rung = new Set();
         GLib.mkdir_with_parents(STATE, 0o700);
         this._m = Gio.File.new_for_path(STATE).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, null);
-        this._m.connect('changed', () => this._plan());
+        this._m.connect('changed', (_m, file, other) => {
+            if ([file, other].some(f => f?.get_basename() === 'reminders.json')) {
+                this._list = null;
+                this._plan();
+            }
+        });
         this._plan();
     }
 
+    // Read once, and again only when the file changes: the clock below looks at them three times a minute
     _items() {
+        return this._list ??= this._read();
+    }
+
+    _read() {
         try {
             const l = JSON.parse(readText('reminders.json') || '[]');
             return Array.isArray(l) ? l.filter(i => i && typeof i.id === 'string' && Number.isFinite(i.at)) : [];
@@ -272,6 +303,7 @@ export class Reminders {
         }
         if (later)
             l.push({id: item.every ? GLib.uuid_string_random().slice(0, 4) : item.id, text: item.text, at: Math.round(Date.now() / 1000) + later * 60});
+        this._list = l;
         writeText('reminders.json', JSON.stringify(l));
         this._plan();
     }

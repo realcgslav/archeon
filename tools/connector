@@ -7,7 +7,13 @@ connector add NAME FILE             adds it to his project in Pi (again: replace
 connector remove NAME
 connector secret NAME KEY           asks for a password or key in a dialog and keeps it in the system keyring
 
-The program reads a key with: secret-tool lookup service archeon-connector connector NAME key KEY"""
+The program is an MCP server: it reads one JSON-RPC message per line from stdin and answers one per line on stdout
+(initialize, tools/list, tools/call; nothing to a message without an id). Everything else it says goes to stderr. Use the
+standard library only. Every tool has a description and an inputSchema of type object. Few tools with honest names:
+get_, list_ and search_ only for what truly just reads, send_, create_ and delete_ for the rest.
+Write it to ~/.local/share/archeon/scratch/, test it there, then add it. To change it, edit the draft and add it again.
+
+It reads a key with: secret-tool lookup service archeon-connector connector NAME key KEY"""
 import hashlib
 import json
 import subprocess
@@ -57,7 +63,10 @@ def main():
     shown = option(args, "--sha256")
     verb, rest = (args[0], args[1:]) if args else ("", [])
     if verb == "list" and not rest:
-        for one in ask("connectors")["connectors"]:
+        found = ask("connectors")["connectors"]
+        if not found:
+            print("No connectors yet. Add an MCP server in Pi Roam, or connect your mail: archeon mail setup")
+        for one in found:
             print(f"{one['name']}  {one['status']}, {one['tools']} tools" + (", only for Archeon" if one["where"] == "archeon" else ""))
     elif verb == "test" and len(rest) == 1:
         test(rest[0])

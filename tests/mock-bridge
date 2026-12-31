@@ -177,6 +177,9 @@ class H(BaseHTTPRequestHandler):
         log.append({'at': time.time(), 'post': name, 'body': body})
         if name == 'say':
             said = body.get('text') or ''
+            if not data['models']:
+                tell({'type': 'answer', 'text': 'I have no brain yet. Sign in to a model provider in Pi and try again.', 'url': page(), 'glad': False, 'problem': 'model'})
+                return self.send({'problem': 'model', 'url': page()})
             run += 1
             script = next(s for s in SCRIPTS if re.search(s['match'], said, re.I))
             threading.Thread(target=play, args=(script['events'], run), daemon=True).start()

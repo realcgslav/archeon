@@ -9,3 +9,6 @@ node_modules/
 __pycache__/
 gschemas.compiled
 .venv/
+# his code is loaded anew each time he is switched on (CONTRIBUTING.md)
+/.dev
+*.shell-extension.zip

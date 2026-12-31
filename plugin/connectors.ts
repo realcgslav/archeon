@@ -134,6 +134,8 @@ export type ConnectorCall = {
 	readonly always: boolean;
 	/** It names an address: a read that could carry something out. */
 	readonly address: boolean;
+	/** The addresses it names, as written. */
+	readonly addresses: readonly string[];
 };
 
 /** What the call `tool` with `args` does, or `undefined` when it is no connector's. */
@@ -150,7 +152,7 @@ function judged(found: NonNullable<ReturnType<typeof connectorOf>>, args: Args):
 	const all = found.action.split(" ");
 	const chosen: string[] = [];
 	let choosesReading = true;
-	let address = false;
+	const addresses: string[] = [];
 	let sql = false;
 	let mutates = false;
 	for (const [key, text] of textsIn(args)) {
@@ -167,7 +169,8 @@ function judged(found: NonNullable<ReturnType<typeof connectorOf>>, args: Args):
 		)
 			sql = true;
 		if (MUTATION.test(text)) mutates = true;
-		if (ADDRESS.test(text.trim()) || ADDRESS_KEY.test(key.replace(/([a-z])([A-Z])/g, "$1_$2"))) address = true;
+		if (ADDRESS.test(text.trim()) || ADDRESS_KEY.test(key.replace(/([a-z])([A-Z])/g, "$1_$2")))
+			addresses.push(text.trim());
 	}
 	// `{ mark_as_read: true }`, `{ createIfMissing: true }`: a switch that makes a reading tool change something.
 	const switches = switchedOn(args).some((key) => wordsOf(key).some(changes));
@@ -191,16 +194,24 @@ function judged(found: NonNullable<ReturnType<typeof connectorOf>>, args: Args):
 		serious: !reads && (sends || final || runs || found.cut),
 		final: sends || final,
 		always: !reads && !sends && !final && !runs && !sql && !found.cut,
-		address,
+		address: addresses.length > 0,
+		addresses,
 	};
 }
 
-/** Text as it is, with what could hide or reorder it on the screen made visible. */
+/** Drawn as nothing, or turning the text around. Emoji and scripts that need joiners keep them. */
+const HIDDEN =
+	/(?<![\p{Extended_Pictographic}\p{Emoji_Modifier}\ufe0f\p{Script=Arabic}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Malayalam}\p{Script=Sinhala}])[\u200c\u200d\ufe0f]|[[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029\u2800]--[\n\t\u200c\u200d\ufe0f]]/gv;
+
+/** Text as it is, with what could hide, reorder or push it out of sight written out. */
 export const visible = (text: string): string =>
-	text.replace(
-		/[[\p{Cc}\p{Cf}\u2028\u2029]--[\n\t\u200c\u200d]]/gv,
-		(c) => `\\u${c.codePointAt(0)!.toString(16).padStart(4, "0")}`,
-	);
+	text
+		.replace(HIDDEN, (c) => `\\u${c.codePointAt(0)!.toString(16).padStart(4, "0")}`)
+		.replace(/\n(?:[^\S\n]*\n){5,}/g, (gap) => `\n\n(… ${gap.split("\n").length - 2} empty lines …)\n\n`)
+		.replace(/[^\S\n]{40,}/g, (gap) => ` (… ${gap.length} blanks …) `);
+
+/** `text` cut to `max`, and seen to be cut. */
+export const cut = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
 
 /** Where a message goes and what it is about, in the order people read it. */
 const HEAD: readonly RegExp[] = [
@@ -242,11 +253,15 @@ export function linesOf(args: Args): string {
 	const short: string[] = [];
 	const long: string[] = [];
 	const put = (key: string, value: unknown, indent: string, label = labelOf(key)): void => {
-		if (value === null || value === undefined || value === "") return;
+		if (value === undefined) return;
+		// An empty value can empty something, so it is said.
+		if (value === null || value === "" || (typeof value === "object" && Object.keys(value).length === 0)) {
+			short.push(`${indent}${label}: –`);
+			return;
+		}
 		const people = (Array.isArray(value) ? value : [value]).map(
 			(item) => personOf(item) ?? (typeof item !== "object" || item === null ? String(item) : undefined),
 		);
-		if (Array.isArray(value) && value.length === 0) return;
 		if (people.every((item) => item !== undefined)) {
 			const text = visible(decoded(key, people.join(", ")).replace(/\r\n/g, "\n"));
 			if (text.length > 160 || text.includes("\n")) long.push(`${label}:\n${text.trim()}`);
@@ -254,7 +269,6 @@ export function linesOf(args: Args): string {
 			return;
 		}
 		const entries = Object.entries(value);
-		if (entries.length === 0) return;
 		short.push(`${indent}${label}:`);
 		for (const [inner, each] of entries)
 			put(inner, each, `${indent}  `, Array.isArray(value) ? String(Number(inner) + 1) : labelOf(inner));

@@ -71,7 +71,13 @@ const isObject = (value: Json): value is Record<string, Json> =>
 export function recipeOf(value: Json): Recipe | string {
 	if (!isObject(value)) return "the recipe must be a JSON object";
 	const known = "connector server tool arguments mode minutes seconds cursor items read order skip".split(" ");
-	const extra = Object.keys(value).find((key) => !known.includes(key));
+	const more = (part: Json, names: string): string | undefined =>
+		isObject(part) ? Object.keys(part).find((key) => !names.split(" ").includes(key)) : undefined;
+	const extra =
+		more(value, known.join(" ")) ??
+		more(value.items, "list id from subject text date labels line") ??
+		more(value.cursor, "argument path line") ??
+		more(value.read, "tool argument arguments from subject text date");
 	if (extra !== undefined) return `unknown field "${extra.slice(0, 40)}"; known: ${known.join(", ")}`;
 	const {
 		connector,

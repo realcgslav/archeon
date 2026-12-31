@@ -5,7 +5,7 @@ list                                 windows: number, app, title
 tree W [--role R] [--find 'text'] [--all] [--limit N]    what the window shows; --all: also what is scrolled out of it
 shot W                               a picture of the window, also while others cover it
 press W 'name' [--role R] [--nth N]  a button, switch, tab, link or row, or one of the app's commands, e.g. page.save
-press W --menu 'File > Save'         takes an item of a menu
+press W --menu 'File > Save'         takes an item of a menu; pressing a row only selects it: click --double opens it
 type W 'text' [--field 'name'] [--nth N] [--replace]     adds to a field, or replaces what is in it
 set W 'name' VALUE                   a slider or a number
 scroll W up|down|top|bottom|'name' [--in 'list']

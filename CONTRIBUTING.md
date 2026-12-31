@@ -11,9 +11,14 @@ tests/poses.sh /tmp/poses.png        # after start: a sheet of his poses
 tests/gnome.sh run "$(cat tests/sounds.js)"   # his sounds, after ARCHEON_AUDIO=yes tests/gnome.sh start
 ```
 
-The plugin has tests of its own: see [plugin/README.md](plugin/README.md#develop).
+The plugin has tests of its own: see [docs/plugin.md](docs/plugin.md#working-on-it).
 
-After a change to `gnome/`, switch the extension off and on; after one to `plugin/`, run `pi-roam apply`.
+GNOME keeps an extension's code until you log out. While you work on `gnome/`, put an empty file `.dev` into the checkout and log
+out once: from then on `gnome/dev.js` loads his code from the disk each time the extension is switched off and on. Without it he runs exactly the
+files in `gnome/`. After a change to `plugin/`, run `pi-roam apply`.
+
+`tests/cost.py` measures what he costs in each state, `tests/keyboard.js`, `tests/bubbles.js` and `tests/prefs.js` run like `sounds.js`, and
+`tests/pack.sh` makes the zip for extensions.gnome.org and checks what is in it.
 
 A few house rules:
 

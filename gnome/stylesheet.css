@@ -1,29 +1,430 @@
-.archeon-bubble{background-color:#fdfcf9;color:#1d1d20;border-radius:18px;padding:13px 16px 13px 16px;box-shadow:0 3px 14px rgba(0,0,0,.28);spacing:10px;font-size:11pt}
-.archeon-code{background-color:#e9e7e1;color:#1d1d20;border-radius:6px;padding:7px 9px;font-family:monospace;font-size:10pt}
-.archeon-actions{spacing:8px}
-.archeon-button{border:1px solid rgba(29,29,32,.35);border-radius:8px;padding:6px 12px;color:#1d1d20;background-color:transparent}
-.archeon-button:hover,.archeon-button:focus{background-color:rgba(29,29,32,.10)}
-.archeon-button.yes{background-color:#1d1d20;color:#fff;border-color:#1d1d20}
-.archeon-button.yes:hover,.archeon-button.yes:focus{background-color:#43434a}
-.archeon-composer{background-color:#efece4;border:1px solid rgba(29,29,32,.10);border-radius:12px;padding:3px 4px;spacing:2px;min-width:300px}
-.archeon-composer:hover{background-color:#eae6dc}
-.archeon-composer:focus{background-color:#fff;border-color:#4f8eb3}
-.archeon-entry{background-color:transparent;border:none;box-shadow:none;outline:none;color:#1d1d20;caret-color:#1d1d20;selection-background-color:#9cc8f0;padding:4px 4px;margin:0;font-size:11pt}
-.archeon-entry StLabel.hint-text{color:rgba(29,29,32,.52)}
-.archeon-pi,.archeon-send{border-radius:9px;padding:6px;color:#1d1d20;background-color:transparent}
-.archeon-pi:hover,.archeon-pi:focus{background-color:rgba(29,29,32,.12)}
-.archeon-send:hover,.archeon-send:focus{background-color:#1d1d20;color:#fff}
-.archeon-aim{border:3px solid #8fc7ff;border-radius:14px;background-color:rgba(143,199,255,.10)}
-.archeon-badge{background-color:#ff7a59;border-radius:4px;width:8px;height:8px}
-.archeon-close{color:rgba(29,29,32,.55);border-radius:99px;padding:4px}
-.archeon-close:hover,.archeon-close:focus{color:#1d1d20;background-color:rgba(29,29,32,.12)}
-.archeon-status{spacing:4px}
-.archeon-dot{width:6px;height:6px;border-radius:3px;background-color:#4f8eb3}
-.archeon-bar{width:4px;border-radius:2px;background-color:#4f8eb3}
-.archeon-mic{padding:4px;border-radius:99px;color:#6b6258}
-.archeon-mic:hover{background-color:rgba(0,0,0,.08)}
-.archeon-chip{spacing:6px;padding:3px 4px 3px 9px;border-radius:9px;background-color:rgba(79,142,179,.14);color:#33586d;font-size:.92em}
-.archeon-note{font-size:.86em;color:#6b6258;padding-top:4px}
-.archeon-corner{background-color:#fdfcf9;border:1px solid rgba(29,29,32,.14);border-radius:99px;padding:4px;color:rgba(29,29,32,.6)}
-.archeon-corner:hover,.archeon-corner:focus{background-color:#1d1d20;border-color:#1d1d20;color:#fdfcf9}
-.archeon-letter{background-color:#f3f1eb;border-radius:10px;padding:10px 12px;max-height:260px;font-size:10.5pt}
+/* The bubble. Paper-white with ink; the reverse for those who chose it in the settings (.archeon-dark, set in main.js), and
+ * plain black and white with borders when the desktop asks for high contrast (.archeon-contrast). */
+
+.archeon-bubble {
+  background-color: #fdfcf9;
+  color: #1d1d20;
+  border-radius: 18px;
+  padding: 13px 16px;
+  box-shadow: 0 3px 14px rgba(0, 0, 0, .28);
+  spacing: 10px;
+  font-size: 11pt;
+}
+
+/* where the words come from, small */
+.archeon-note {
+  font-size: .86em;
+  color: #6b6258;
+  padding-top: 4px;
+}
+
+/* a command, exactly as it would run */
+.archeon-code {
+  background-color: #e9e7e1;
+  color: #1d1d20;
+  border-radius: 6px;
+  padding: 7px 9px;
+  font-family: monospace;
+  font-size: 10pt;
+}
+
+/* a letter or a form, to be read whole before a yes */
+.archeon-letter {
+  background-color: #f3f1eb;
+  border-radius: 10px;
+  padding: 10px 12px;
+  max-height: 260px;
+  font-size: 10.5pt;
+}
+
+/* ---- buttons */
+
+.archeon-actions {
+  spacing: 8px;
+}
+
+.archeon-button {
+  border: 1px solid rgba(29, 29, 32, .35);
+  border-radius: 8px;
+  padding: 6px 12px;
+  color: #1d1d20;
+  background-color: transparent;
+}
+
+.archeon-button:hover {
+  background-color: rgba(29, 29, 32, .10);
+}
+
+/* where the keyboard is: a ring drawn as a shadow, so that nothing moves */
+.archeon-button:focus {
+  border-color: #2f7dab;
+  box-shadow: inset 0 0 0 2px #2f7dab;
+}
+
+.archeon-button.yes {
+  background-color: #1d1d20;
+  border-color: #1d1d20;
+  color: #fff;
+}
+
+.archeon-button.yes:hover {
+  background-color: #43434a;
+}
+
+/* ---- the field */
+
+.archeon-composer {
+  background-color: #efece4;
+  border: 1px solid rgba(29, 29, 32, .10);
+  border-radius: 12px;
+  padding: 1px 2px;
+  spacing: 0;
+  min-width: 316px;
+}
+
+.archeon-composer:hover {
+  background-color: #eae6dc;
+}
+
+.archeon-composer:focus {
+  background-color: #fff;
+  border-color: #4f8eb3;
+}
+
+.archeon-entry {
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+  outline: none;
+  color: #1d1d20;
+  caret-color: #1d1d20;
+  selection-background-color: #9cc8f0;
+  padding: 4px;
+  margin: 0;
+  font-size: 11pt;
+}
+
+.archeon-entry StLabel.hint-text {
+  color: #6b6a67;
+}
+
+/* 32 pixels each, however small the picture in it */
+.archeon-pi,
+.archeon-send,
+.archeon-mic {
+  border: none;
+  border-radius: 10px;
+  padding: 8px;
+  color: #1d1d20;
+  background-color: transparent;
+}
+
+.archeon-mic {
+  padding: 9px;
+  color: #6b6258;
+}
+
+.archeon-pi:hover,
+.archeon-mic:hover {
+  background-color: rgba(29, 29, 32, .12);
+}
+
+.archeon-send:hover {
+  background-color: #1d1d20;
+  color: #fff;
+}
+
+.archeon-pi:focus,
+.archeon-send:focus,
+.archeon-mic:focus,
+.archeon-close:focus {
+  border-color: #2f7dab;
+  box-shadow: inset 0 0 0 2px #2f7dab;
+}
+
+/* ---- what goes along with a message: a file, selected text */
+
+.archeon-chip {
+  spacing: 6px;
+  padding: 0 0 0 9px;
+  border-radius: 9px;
+  background-color: rgba(79, 142, 179, .14);
+  color: #33586d;
+  font-size: .92em;
+}
+
+.archeon-close {
+  color: rgba(29, 29, 32, .62);
+  border: none;
+  border-radius: 99px;
+  padding: 10px;
+}
+
+.archeon-close:hover {
+  color: #1d1d20;
+  background-color: rgba(29, 29, 32, .12);
+}
+
+/* ---- the cross at the corner: the button is larger than the round thing one sees */
+
+.archeon-corner {
+  background-color: transparent;
+  border: none;
+  padding: 0;
+  width: 32px;
+  height: 32px;
+}
+
+.archeon-corner-dot {
+  background-color: #fdfcf9;
+  border: 1px solid rgba(29, 29, 32, .14);
+  border-radius: 99px;
+  padding: 4px;
+  color: rgba(29, 29, 32, .6);
+}
+
+.archeon-corner:hover .archeon-corner-dot,
+.archeon-corner:focus .archeon-corner-dot {
+  background-color: #1d1d20;
+  border-color: #1d1d20;
+  color: #fdfcf9;
+}
+
+/* ---- working and listening */
+
+.archeon-status {
+  spacing: 4px;
+}
+
+.archeon-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background-color: #4f8eb3;
+}
+
+.archeon-bar {
+  width: 4px;
+  border-radius: 2px;
+  background-color: #4f8eb3;
+}
+
+/* ---- outside the bubble */
+
+/* the window he would land on */
+.archeon-aim {
+  border: 3px solid #8fc7ff;
+  border-radius: 14px;
+  background-color: rgba(143, 199, 255, .10);
+}
+
+/* something waits for you in the panel */
+.archeon-badge {
+  background-color: #ff7a59;
+  border-radius: 4px;
+  width: 8px;
+  height: 8px;
+}
+
+/* ---- the dark bubble */
+
+.archeon-dark .archeon-bubble {
+  background-color: #2b2a2e;
+  color: #f4f1ea;
+  box-shadow: 0 3px 14px rgba(0, 0, 0, .5);
+}
+
+.archeon-dark .archeon-note {
+  color: #b3aca1;
+}
+
+.archeon-dark .archeon-code {
+  background-color: #1b1a1d;
+  color: #f4f1ea;
+}
+
+.archeon-dark .archeon-letter {
+  background-color: #222125;
+}
+
+.archeon-dark .archeon-button {
+  color: #f4f1ea;
+  border-color: rgba(244, 241, 234, .35);
+}
+
+.archeon-dark .archeon-button:hover {
+  background-color: rgba(244, 241, 234, .12);
+}
+
+.archeon-dark .archeon-button:focus,
+.archeon-dark .archeon-pi:focus,
+.archeon-dark .archeon-send:focus,
+.archeon-dark .archeon-mic:focus,
+.archeon-dark .archeon-close:focus {
+  border-color: #7cc0ea;
+  box-shadow: inset 0 0 0 2px #7cc0ea;
+}
+
+.archeon-dark .archeon-button.yes {
+  background-color: #f4f1ea;
+  border-color: #f4f1ea;
+  color: #1d1d20;
+}
+
+.archeon-dark .archeon-button.yes:hover {
+  background-color: #dcd8cf;
+}
+
+.archeon-dark .archeon-composer {
+  background-color: #38373c;
+  border-color: rgba(244, 241, 234, .10);
+}
+
+.archeon-dark .archeon-composer:hover {
+  background-color: #3e3d43;
+}
+
+.archeon-dark .archeon-composer:focus {
+  background-color: #1f1e21;
+  border-color: #7cc0ea;
+}
+
+.archeon-dark .archeon-entry {
+  color: #f4f1ea;
+  caret-color: #f4f1ea;
+  selection-background-color: #3b6f95;
+}
+
+.archeon-dark .archeon-entry StLabel.hint-text {
+  color: #b0aca5;
+}
+
+.archeon-dark .archeon-pi,
+.archeon-dark .archeon-send {
+  color: #f4f1ea;
+}
+
+.archeon-dark .archeon-mic {
+  color: #b9b2a7;
+}
+
+.archeon-dark .archeon-pi:hover,
+.archeon-dark .archeon-mic:hover,
+.archeon-dark .archeon-close:hover {
+  color: #f4f1ea;
+  background-color: rgba(244, 241, 234, .14);
+}
+
+.archeon-dark .archeon-send:hover {
+  background-color: #f4f1ea;
+  color: #1d1d20;
+}
+
+.archeon-dark .archeon-chip {
+  background-color: rgba(124, 192, 234, .18);
+  color: #b9dcf1;
+}
+
+.archeon-dark .archeon-close {
+  color: rgba(244, 241, 234, .7);
+}
+
+.archeon-dark .archeon-corner-dot {
+  background-color: #2b2a2e;
+  border-color: rgba(244, 241, 234, .22);
+  color: rgba(244, 241, 234, .75);
+}
+
+.archeon-dark .archeon-corner:hover .archeon-corner-dot,
+.archeon-dark .archeon-corner:focus .archeon-corner-dot {
+  background-color: #f4f1ea;
+  border-color: #f4f1ea;
+  color: #1d1d20;
+}
+
+.archeon-dark .archeon-dot,
+.archeon-dark .archeon-bar {
+  background-color: #7cc0ea;
+}
+
+/* ---- high contrast */
+
+.archeon-contrast .archeon-bubble,
+.archeon-contrast .archeon-code,
+.archeon-contrast .archeon-letter,
+.archeon-contrast .archeon-composer,
+.archeon-contrast .archeon-chip,
+.archeon-contrast .archeon-corner-dot {
+  background-color: #fff;
+  color: #000;
+  border: 2px solid #000;
+}
+
+.archeon-contrast .archeon-note,
+.archeon-contrast .archeon-entry,
+.archeon-contrast .archeon-entry StLabel.hint-text,
+.archeon-contrast .archeon-pi,
+.archeon-contrast .archeon-send,
+.archeon-contrast .archeon-mic,
+.archeon-contrast .archeon-close {
+  color: #000;
+}
+
+.archeon-contrast .archeon-button {
+  color: #000;
+  border-color: #000;
+}
+
+.archeon-contrast .archeon-button.yes {
+  background-color: #000;
+  color: #fff;
+}
+
+.archeon-contrast .archeon-button:focus,
+.archeon-contrast .archeon-pi:focus,
+.archeon-contrast .archeon-send:focus,
+.archeon-contrast .archeon-mic:focus,
+.archeon-contrast .archeon-close:focus {
+  border-color: #0060df;
+  box-shadow: inset 0 0 0 3px #0060df;
+}
+
+.archeon-contrast.archeon-dark .archeon-bubble,
+.archeon-contrast.archeon-dark .archeon-code,
+.archeon-contrast.archeon-dark .archeon-letter,
+.archeon-contrast.archeon-dark .archeon-composer,
+.archeon-contrast.archeon-dark .archeon-chip,
+.archeon-contrast.archeon-dark .archeon-corner-dot {
+  background-color: #000;
+  color: #fff;
+  border: 2px solid #fff;
+}
+
+.archeon-contrast.archeon-dark .archeon-note,
+.archeon-contrast.archeon-dark .archeon-entry,
+.archeon-contrast.archeon-dark .archeon-entry StLabel.hint-text,
+.archeon-contrast.archeon-dark .archeon-pi,
+.archeon-contrast.archeon-dark .archeon-send,
+.archeon-contrast.archeon-dark .archeon-mic,
+.archeon-contrast.archeon-dark .archeon-close {
+  color: #fff;
+}
+
+.archeon-contrast.archeon-dark .archeon-button {
+  color: #fff;
+  border-color: #fff;
+}
+
+.archeon-contrast.archeon-dark .archeon-button.yes {
+  background-color: #fff;
+  color: #000;
+}
+
+.archeon-contrast.archeon-dark .archeon-button:focus,
+.archeon-contrast.archeon-dark .archeon-pi:focus,
+.archeon-contrast.archeon-dark .archeon-send:focus,
+.archeon-contrast.archeon-dark .archeon-mic:focus,
+.archeon-contrast.archeon-dark .archeon-close:focus {
+  border-color: #8fd0ff;
+  box-shadow: inset 0 0 0 3px #8fd0ff;
+}

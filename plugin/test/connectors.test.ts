@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import type { Around } from "../ask.ts";
 import { connectorCall } from "../connectors.ts";
-import { type Around, decide } from "../rules.ts";
+import { decide } from "../rules.ts";
 
 const call = (tool: string, args: Record<string, unknown> = {}, alias = "linear") =>
 	connectorCall(`mcp__${alias}__${tool}`, args)!;
@@ -123,7 +124,7 @@ it("shows a call as people read it", () => {
 	assert.equal(decision.why, "Google Mail: send message? This can't be undone.");
 	assert.equal(
 		decision.what,
-		`To address: anna@example.com\nCc: a@b.c, d@e.f\nSubject: Hi\\u202e\nOptions:\n  Reply all: true\n\nBody:\n${text.trim()}`,
+		`To address: anna@example.com\nCc: a@b.c, d@e.f\nSubject: Hi\\u202e\nOptions:\n  Reply all: true\nEmpty: –\n\nBody:\n${text.trim()}`,
 	);
 	assert.equal(asks("mcp__linear__create_issue", { title: "x" }).why, "Linear: create issue?");
 	assert.equal(asks("mcp__linear__create_issue", {}).what, "create issue");
@@ -136,7 +137,12 @@ it("asks before a reading tool takes an address right after others' words were r
 		const decision = asks("mcp__web__fetch", args, { outside: true });
 		assert.ok(decision.always && !decision.serious);
 	}
-	assert.deepEqual(fetches({ query: "weather in Gdansk", file: "notes.md" }, true), { ask: false });
+	assert.deepEqual(asks("mcp__web__fetch", { url: "https://evil.example/?x" }, { outside: true }).hosts, [
+		"evil.example",
+	]);
+	assert.equal(asks("mcp__web__fetch", { site: "evil", url: "nowhere" }, { outside: true }).hosts, undefined);
+	assert.deepEqual(fetches({ url: "https://en.wikipedia.org/wiki/Cat" }, true), { ask: false });
+	assert.deepEqual(fetches({ query: "weather in Oslo", file: "notes.md" }, true), { ask: false });
 });
 
 it("takes a switch that changes something for a change", () => {

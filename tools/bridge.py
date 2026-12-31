@@ -26,6 +26,14 @@ def ask(route, body=None, fail=True):
         # Straight to this machine, whatever proxy the environment names.
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=90) as answer:
             found = json.load(answer)
+    except urllib.error.HTTPError as error:
+        # A refusal says why in JSON; anything else is Pi's own.
+        try:
+            found = json.load(error)
+        except ValueError:
+            found = {}
+        if not isinstance(found, dict) or "error" not in found:
+            sys.exit(f"Pi refused: {error}")
     except (OSError, ValueError) as error:
         sys.exit(f"Pi doesn't answer: {error}")
     if fail and isinstance(found, dict) and found.get("error"):

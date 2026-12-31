@@ -1047,6 +1047,13 @@ def pi(body):
         # straight to this machine, whatever proxy the environment names: the token is for Pi alone
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=30) as answer:
             return json.loads(answer.read(100_000))
+    except urllib.error.HTTPError as error:
+        # the plugin's refusals say why
+        try:
+            found = json.loads(error.read(100_000))
+        except ValueError:
+            return None
+        return found if isinstance(found, dict) and "error" in found else None
     except (OSError, ValueError, urllib.error.URLError):
         return None
 
@@ -1069,7 +1076,7 @@ def remove():
     if got is None:
         print("Pi Roam doesn't answer. Remove “Mail” in the project Archeon in Pi by hand.")
     else:
-        print("Removed." if got.get("ok") else "Mail wasn't connected." if "no connector" in str(got.get("error")) else clean(str(got.get("error"))))
+        print("Removed." if got.get("ok") else "Mail wasn't connected." if got.get("code") == "not-found" else clean(str(got.get("error"))))
 
 
 def main():

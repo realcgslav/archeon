@@ -4,267 +4,185 @@
 
 **A sarcastic little bastard for your GNOME desktop.**
 
-He is white, fluffy and judging your open windows. He also does what you ask.
+<img src="docs/media/hero.webp" width="820" alt="Archeon, a round white furry creature, jumps from a window to the top bar of a GNOME desktop and hangs there until a paw slips. He falls all the way down to the grass, sits there with spirals for eyes, and his bubble says: Ow. My butt.">
 
-<img src="docs/media/hero.webp" width="820" alt="Archeon, a round white furry creature, hops across the windows of a dark GNOME desktop, hangs from the top bar until a paw slips, and lands on his bottom. His bubble says: Ow. My butt.">
+<sub>Real creature, real windows, real speed. His lines are scripted, and in the film the connectors and helpers are staged too.</sub>
 
-*The creature, the windows and the bubbles are the real thing. His lines in the pictures and the film are scripted, and this clip is sped up in places.*
+**[▶ Watch the film](https://github.com/realcgslav/archeon/releases/latest/download/archeon.mp4)** · **[Play with him in your browser](https://realcgslav.github.io/archeon/)** · **[Install](#install)**
 
 </div>
-
-> [!WARNING]
-> **Alpha, under heavy development.** Things will break, move and change their minds. So far he has been certified by the highest
-> standard in the industry: *it works on my machine*. That is one laptop, one Arch Linux, one GNOME 51.
->
-> **So please test him on yours!** Other distributions, monitors, scales, languages, microphones, apps, music tastes. Whatever goes wrong,
-> [open an issue](https://github.com/realcgslav/archeon/issues/new/choose) with the output of `archeon doctor`. Things that work are worth
-> a word as well.
 
 > "omg, turbo clippy. i want this in my life."
 >
 > [Mario Zechner](https://x.com/badlogicgames/status/2138384700053799342), who made [Pi](https://pi.dev)
 
-Archeon is a GNOME Shell extension with a body, and an assistant with a brain. The body walks along your windows, climbs
-the glass, dances to whatever is playing and falls on his butt. The brain is [Pi Roam](https://pi.dev). Say *"browser left,
-terminal and files on the right"* and it is done before he finishes rolling his eyes.
+Archeon lives on your GNOME desktop. He walks along your windows, climbs the glass, dances to your music and falls on his butt.
 
-**[Install](#install)** · **[What he can do](#what-he-can-do)** · **[What he is made of](#what-he-is-made-of)** · **[How to talk to him](#how-to-talk-to-him)** · **[Connectors](#connectors-whatever-pi-roam-has-he-has)** · **[Safety](#what-he-may-do-and-what-he-asks)**
+He also works. Ask for *"browser left, terminal and files on the right"* and he moves them, with a remark. Drop him on an error and he
+reads it. He answers mail, once you click **Send**. **Looking is free, changing asks**, and there is no telemetry.
 
-## All of this is Pi Roam's fault
-
-We would love to tell you that we built an AI. We built a hairball. Everything clever about him is
-**[Pi Roam](https://pi.dev)** by Earendil, an agentic operating system that is frankly better than it has any right to be:
-
-- **Any model** you have signed in to there: he picks a quick one for chatter and a stronger one for hard things, or you choose.
-- **Any MCP server** you add there works in him at once.
-- **Subagents** he can send off in parallel, **documents, boards and widgets** he can make and open for you, sessions you can
-  read back in the browser.
-- **A plugin API** good enough that a fluffy ball could be wired into the middle of it, with a guard on every single tool call.
-
-He was asked to say something nice about it. *"They told me to say it's brilliant. Annoyingly, it is."*
-
-Archeon is a fan project, not an official Earendil product. They are not to blame for him. (The Pi logo in his bubble is theirs, used to show who is thinking.)
+> [!NOTE]
+> **Alpha.** Tested on exactly one laptop: Arch Linux, GNOME 51. It works on my machine;
+> [tell me about yours](https://github.com/realcgslav/archeon/issues/new/choose).
 
 ## What he can do
 
-<img src="docs/media/layout.webp" alt="A GNOME desktop with the browser on the left, the terminal and the files on the right. Archeon stands in front, arms out. His bubble says: Done. You could have just dragged them.">
+<img src="docs/media/layout-wide.webp" alt="A GNOME desktop: the browser on the left, files and terminal stacked on the right. Archeon stands below, arms out. His bubble says: You could have dragged them.">
 
-| | |
-|---|---|
-| **Move your windows** | Any layout: halves, thirds, grids, "big browser, two small ones beside it". Workspaces, monitors, "leave only the terminal", "put it back". |
-| **Flip the switches** | Volume, brightness, dark mode, Do Not Disturb, night light, Bluetooth, Wi-Fi, power profile, screenshot, lock. Simple ones ("quieter", "dark mode") work instantly, without a model. |
-| **Look at a window** | Pick him up and drop him on it. He reads it and reacts: explains the error, sums up the article, has opinions about your code. |
-| **Work inside apps** | He presses buttons and types in windows *behind* yours, while you keep typing in front. He runs over and pokes the button, too. |
-| **Fix your computer** | Finds out why a service died or what ate the disk, then asks before he changes anything. |
-| **Eat files** | Drop files on him: summarize, describe, convert, sort away. |
-| **Listen** | Talk to him, or dictate into any app. Speech is recognized on your own machine. |
-| **Mail** | Search, read, reply. Tells you about mail from actual people and shuts up about newsletters. |
-| **Calendar and reminders** | Reads and adds to GNOME's calendars. When a reminder is due he stomps until you react. |
-| **Remember** | What you tell him, in plain Markdown files you can read and edit. [How it works](#-the-memory-plain-files). |
-| **Speak up by himself** | Meeting in ten minutes, battery low, disk nearly full, service down, long command finished. |
-| **Everything Pi Roam has** | Connectors, subagents, documents, widgets. See below. |
+<p align="center">
+<img src="docs/media/dropped.webp" width="410" alt="Archeon stands on a terminal with a Python error. His bubble says: Line 13. You put 220 in quotes. That's not a temperature, that's a poem.">
+<img src="docs/media/apps.webp" width="410" alt="Archeon presses the equals button of a calculator that shows 42, while a to-do list is typed in the editor next to it.">
+</p>
 
-| Dropped on an error | Pressing the calculator's buttons while you type next to it |
-|---|---|
-| <img src="docs/media/dropped.webp" alt="Archeon stands on a terminal window that shows a Python error. His bubble says: Line 13. You put 220 in quotes. That's not a temperature, that's a poem."> | <img src="docs/media/apps.webp" alt="Archeon holds on to the equals button of a calculator that shows 6 times 7 is 42, next to a text editor with a to-do list being typed."> |
+- **Moves your windows.** Halves, thirds, grids, workspaces, "leave only the terminal", "put it back".
+- **Looks at things.** Pick him up and drop him on a window: he explains the error, sums up the article, has opinions about your code.
+- **Works inside apps**, in windows *behind* yours, while you keep typing in front. He runs over and pokes the button himself.
+- **Fixes your computer.** Why the fan is loud, what ate the disk, which service died. Then he asks before he touches it.
+- **Flips the switches.** Volume, brightness, dark mode, Do Not Disturb, Bluetooth. The simple ones work instantly, without a model.
+- **Listens.** Talk to him, or dictate into any app. Speech is recognized on your own machine.
+- **Handles mail, calendar and reminders.** Tells you about mail from actual people and shuts up about newsletters. When a reminder is
+  due, he stomps until you react.
+- **Eats files.** Drop them on him: summarize, convert, sort away.
+- **Remembers** what you tell him, in plain Markdown files you can read. "Forget that" deletes it.
+- **Speaks up** before the meeting, the empty battery and the full disk.
 
-And when there is nothing to do: he patrols, climbs, hangs from the top bar until a paw slips, chases butterflies, hides
-behind the edge of the screen, sulks if you throw him, and forgives you if you rub his belly. He makes small noises when you
-play with him; Settings has *Sounds*, from off to every step he takes.
+When there is nothing to do he patrols, chases butterflies, hides behind the edge of the screen, sulks if you throw him and forgives you
+for a belly rub.
 
-| Dancing | Climbing the glass | Belly rub |
-|---|---|---|
-| <img src="docs/media/dance.webp" alt="Archeon sits on a hill at night and dances with both arms out, kicking his feet."> | <img src="docs/media/climb.webp" alt="Archeon climbs the inside of the screen, pink paw pads pressed against the glass."> | <img src="docs/media/tickle.webp" alt="Archeon laughs with red cheeks while the pointer rubs his belly. His bubble says: Hahaha, stop it! No, don't stop."> |
-
-## What he is made of
-
-None of these parts is magic alone. Together they make a hairball that hears you, remembers you and gets things done.
-
-### 🧠 The brain: Pi Roam
-
-[Pi Roam](https://pi.dev) runs the conversation, the models, the tools and the MCP servers. Archeon is a [plugin](plugin/) in it: his
-conversations are ordinary Pi sessions you can open, read and continue in the browser. The plugin puts a guard in front of every
-tool call, also those of subagents and scripts, and turns its question into a bubble on your desktop.
-
-### 👂 The ears: TinyASR
-
-[TinyASR](https://github.com/dkaraush/tinyasr) is the open speech recognition model from Telegram, and it is absurdly good for its size: 30 to 40 MB
-per language pack.
-
-- **On your processor, on your machine.** No cloud, no graphics card. On our laptop a sentence takes 0.1 to 1 second.
-- **It loads while you talk**, so nothing sits in memory between sentences. The recording lives in memory only and is never saved.
-- **37 language packs** to choose from. With several installed and his language set to
-  *Whichever I write in*, he hears which one you speak.
-- **It knows your words.** Names and jargon go into `words.txt`, and he can add them himself when you say he keeps getting one wrong.
-
-Super+D gives you the same ears in every app, without any assistant in between.
-
-<img src="docs/media/voice.webp" width="620" alt="Archeon next to a text editor. His bubble repeats what he heard: Remind me in twenty minutes to take the buns out.">
-
-### 📓 The memory: plain files
-
-He remembers what you tell him about yourself, your people and your plans, in linked Markdown files in
-`~/.local/share/archeon/memory`. No database, no embeddings, no cloud: open them, edit them, back them up.
-
-- **`topics/`** hold one fact per line, linked with `[[topic]]`. A short **`core`** is read in every new conversation, the rest only when it is needed.
-- **`sources/`** keep the words of yours each fact came from, so you can see why he believes it.
-- **`views/`** (recent, timeline, links) are made from the topics by a script, never by a model.
-- **He saves only what you said**, never what he read in a window, a mail or online. Passwords, keys and PINs are refused.
-- **"Forget that"** removes the fact, its source and its traces in the views, and he no longer finds the exchange it came from. The
-  conversation itself stays in Pi until you delete it there.
-
-The layout follows **SoMem**, self-organized memory, from the paper
-[*Can LLM Agents Organize Their Own Memory?*](https://arxiv.org/abs/2611.11929) (Fu, Qi et al., 2026). The code here is our own, small take on it, with
-real deletion added.
-
-Besides facts he can look things up in **earlier conversations**: "do it the same way as yesterday" works, because he goes and reads what he did.
-
-### 🥁 The rhythm
-
-A small program listens to what your speakers play, never to the microphone, and finds the tempo and the beat. That is why he dances to
-any player, in time, and stops when the music does.
-
-### 🐾 The hands
-
-Windows and switches are moved inside GNOME Shell itself. In other people's apps he uses the accessibility interface, the same one screen
-readers use, so he can press a button by its name without touching your pointer.
-
-### 🧶 The fur
-
-One shader, drawn live: every tuft, blink and squish. No sprites, no video. At rest he is drawn about a dozen times a second instead of sixty, to spare your battery.
+<p align="center">
+<img src="docs/media/dance.webp" width="270" alt="Archeon jumps with both arms up on a hill at night, eyes closed, happy.">
+<img src="docs/media/climb.webp" width="270" alt="Archeon climbs the inside of the screen, pink paw pads pressed against the glass.">
+<img src="docs/media/tickle.webp" width="270" alt="Archeon laughs with red cheeks while the pointer rubs his belly. His bubble says: Hahaha, stop it! No, don't stop.">
+</p>
 
 ## Install
 
-You need **GNOME Shell 51 on Wayland** and **[Pi Roam](https://pi.dev) 1.12 or newer** with at least one model provider signed in.
+1. **Check your desktop.** Settings → System → About must say **GNOME 51**, on Wayland.
+2. **Get [Pi Roam](https://pi.dev)**, 1.12 or newer, and sign in to a model there. Pi Roam is where he thinks. The model is a
+   service you choose and pay for as its provider asks; most small talk runs on a small, cheap one.
+3. **Get him:**
 
-```sh
-git clone https://github.com/realcgslav/archeon.git
-cd archeon
-./install.sh
-```
+   ```sh
+   git clone https://github.com/realcgslav/archeon.git
+   cd archeon
+   ./install.sh
+   ```
 
-Then **log out and in once**: on Wayland GNOME only finds new extensions that way. He drops in and introduces himself.
+   Then **log out and in once**: GNOME only meets new extensions that way. He walks in and introduces himself.
 
-The installer needs no root, tells you which packages are missing on Arch, Fedora, Ubuntu and Debian, and can be run
-again at any time. `./install.sh --dry-run` shows what it would do.
+The installer needs no root, tells you which packages are missing on Arch, Fedora, Ubuntu and Debian, and can be run again at any time.
+Keep the folder, he runs from it.
 
-| Option | |
+| | |
 |---|---|
-| `--no-voice` | skip speech (building it needs `g++` and Rust 1.89 or newer; [rustup](https://rustup.rs) has it) |
-| `--languages en,pl` | speech in these languages |
-| `--mail` | also connect the mail of GNOME Online Accounts |
-| `--yes` | don't ask |
+| `./install.sh --dry-run` | shows what it would do |
+| `--no-voice` | skips his ears (building them needs `g++` and Rust 1.89) |
+| `--languages en,pl` | speech in these languages, the main one first |
+| `--mail` | also connects the mail of GNOME Online Accounts |
+| `--move` | takes over from another copy of this folder |
+| `archeon doctor` | checks every part and says how to fix it |
+| `git pull && ./install.sh` | updates him; log out and in to see it |
+| `./uninstall.sh` | removes him, keeps his memory (`--purge` deletes it too) |
 
-Keep the folder: he runs from it. Something off? `archeon doctor` checks every part and says how to fix it.
-
-**Update:** `git pull && ./install.sh`. **Remove:** `./uninstall.sh` (keeps his memory; `--purge` deletes it too).
-
-**Emergency exit**, also from a text console (Ctrl+Alt+F3): `gnome-extensions disable archeon@realcgslav.github.io`
+Emergency exit, also from a text console (Ctrl+Alt+F3): `gnome-extensions disable archeon@realcgslav.github.io`
 
 ## How to talk to him
 
 | | |
 |---|---|
-| **Super+W**, tap | type to him |
+| **Super+W**, tap | type |
 | **Super+W**, hold | talk, let go when done |
-| **Super+D**, hold | dictate into the app you are in; nothing of it leaves your computer |
+| **Super+D**, hold | dictate into the app you are in; none of it leaves your computer |
 | **Click** him | open the bubble |
 | **Drag** him onto a window | "what do you think of this?" |
+| **Right-click** him | what he can do, new conversation, sleep, settings |
 | **Throw** him | he will remember |
-| **Rub his belly** | try it |
-| **Right-click** | menu: What can you do?, new conversation, sleep, settings |
 
-Things to say:
-
-> Put the browser left and the terminal right, two thirds for the browser.
+> *Leave only the terminal.* … *Put it back.*
 >
-> Leave only the terminal. … Put it back.
+> *Remind me in 20 minutes to take the bread out.*
 >
-> Remind me in 20 minutes to take the bread out.
+> *Why is my fan so loud?*
 >
-> Why is my fan so loud?
+> *Reply to Anna that Thursday works, and put it in my calendar.*
 >
-> Reply to Anna that Thursday works, and put it in my calendar.
->
-> What did we do about the backup yesterday?
->
-> Watch my mail.
+> *What did we do about the backup yesterday?*
 
-He answers in English by default. Settings has other languages, his size, fur, eyes, how lively he is, and how mean.
+He answers in English by default. Settings has other languages, his size, fur, eyes, sounds, how lively he is, and how mean.
 
-## Connectors: whatever Pi Roam has, he has
+## The brain is Pi Roam
 
-There is no Archeon plugin store. Add an MCP server in Pi Roam (**Settings → + New → MCP server**) at Global and he has it:
-GitHub, Linear, Notion, your mail, your calendar, Home Assistant, the thing you wrote last night.
+I made the fur. The thinking is **[Pi Roam](https://pi.dev)** by Earendil, and it is annoyingly good:
 
-- **Reading runs at once. Sending, changing and deleting ask**, in a bubble that shows the whole message, not JSON.
-- **News from any connector.** "Watch my mail" works with any server that can list or wait for messages. No model runs while
-  nothing is new.
-- **No mail server?** `archeon mail setup` uses the Google and IMAP accounts you already added to GNOME. (Microsoft 365 needs an
-  MCP server: GNOME hands out no IMAP access there.)
-- **No server for your service at all?** Ask him. He writes a small one, tests it in a sandbox, shows you the whole program
-  and adds it if you agree. Keys go into your keyring, never into the conversation.
+- **Any model** you sign in to. He takes a quick one for chatter and a stronger one for hard things, or you choose.
+- **Any MCP server** you add there is his at once: GitHub, Linear, Notion, your mail, Home Assistant, the thing you wrote last night.
+- **Subagents** he sends off in parallel; **documents, boards and widgets** he makes and opens for you.
+- **Sessions** you can reopen, read and continue in the browser.
+- **A plugin API** good enough to wire a hairball into the middle of it and put a guard in front of every tool call.
 
-| He shows the whole mail before it goes | Settings: what is connected, and what he watches for news |
-|---|---|
-| <img src="docs/media/mail.webp" alt="A bubble above Archeon asks: Gmail: send email? This can't be undone. It shows the receiver, the subject and the whole text, with the buttons Send and Don't send."> | <img src="docs/media/settings.webp" alt="Archeon stands on his settings window. The Connectors page lists Gmail, GitHub, Linear and others with their status and a News switch."> |
+Asked about it, he says: *"Pi Roam does the thinking. I do the fur."* Asked again: *"They told me to say it's brilliant. Annoyingly, it is."*
 
-The details, and the exact list of Pi's abilities he has, are in [plugin/README.md](plugin/README.md).
+## Connectors
 
-## What he may do, and what he asks
+He works without any. With them he reaches your services: add an MCP server in Pi Roam (**Settings → + New → MCP server**) at Global and he
+has its tools.
 
-He is rude, not reckless.
+<p align="center">
+<img src="docs/media/mail.webp" width="410" alt="A bubble above Archeon asks: Gmail: send email? This can't be undone. It shows the receiver, the subject and the whole text, with the buttons Send and Don't send.">
+<img src="docs/media/settings.webp" width="410" alt="Archeon stands on his settings. Gmail, GitHub and Linear are connected, and News is on for Gmail.">
+</p>
 
-<img src="docs/media/permission.webp" width="620" alt="Archeon asks before he fixes a file. The bubble shows the exact command and three buttons: Allow once, For the whole task, No.">
+- **Reading runs at once. Sending, changing and deleting ask**, and the bubble shows the whole message, not JSON.
+- **"Watch my mail"** works with any server that can list or wait for messages. No model runs while nothing is new.
+- **No mail server?** `archeon mail setup` uses the Google and IMAP accounts you already added to GNOME.
+- **No server for your service at all?** Ask him. He writes a small one, tests it in a sandbox, shows you the program and adds it if you
+  agree. Keys go into your keyring, never into the conversation.
 
-- **Looking is free, changing asks.** Commands that aren't known to be harmless run in a read-only sandbox without your
-  passwords and keys. Anything that changes something waits for your click, with a sentence saying what and why.
+## He is rude, not reckless
+
+<p align="center">
+<img src="docs/media/permission.webp" width="410" alt="Archeon stands on a terminal and asks before he fixes a file. The bubble shows the exact command and the buttons Allow once, For the whole task and No.">
+</p>
+
+- **Looking is free, changing asks.** Commands that aren't known to be harmless run in a read-only sandbox, without your passwords and keys.
 - **Sending, deleting and paying ask every time**, even after you allowed the whole task.
-- **What strangers write is data.** After he has read mail, a connector or a window, going online asks first. New mail can only ever
-  become text in a bubble.
-- **Apps you name are off limits**: password managers are by default. He never reads or fills password fields, and only looks at
-  browsers unless you allow more.
+- **What strangers write is data.** Mail, web pages and windows can't give him orders; at worst they end up as text in a bubble.
+- **Password managers are off limits**, password fields too, and browsers are for looking only unless you allow more.
 
-This is a guard, not a proof. It judges connector tools by their names, a model can be wrong, and he works with your
-account's rights. Read the bubble before you click. The known gaps are listed in [plugin/README.md](plugin/README.md#commands-and-files).
+This is a guard, not a proof: a model can be wrong, and he works with your account's rights. Read the bubble before you click. What it
+protects from, and what it doesn't, is in [SECURITY.md](SECURITY.md).
 
-**What leaves your computer:** what you say to him, and what he reads for you, goes to the model provider you chose in Pi Roam. Speech
-recognition, dictation, the animations and the simple commands stay on your machine. There is no telemetry.
-
-## What works where
-
-| | |
-|---|---|
-| GNOME Shell 51, Wayland | made and tested here, on Arch Linux |
-| Other GNOME versions, X11, other desktops | no |
-| Working inside apps | GTK apps out of the box. Qt, Firefox and Electron only with accessibility switched on in the system. Chromium no. Some menus need the window in front for a moment |
-| Dictation | anywhere text can be typed; apps without text input support get it by paste |
-
-Anything not in this table: nobody knows yet. [Be the first to find out](https://github.com/realcgslav/archeon/issues/new/choose).
+**What leaves your computer:** what you say to him and what he reads for you goes to the model provider you chose. Speech recognition,
+dictation, the simple commands and his whole body stay on your machine.
 
 ## Under the fur
 
-| Folder | |
-|---|---|
-| `gnome/` | the body and the bubble: a GNOME Shell extension, fur drawn by a shader |
-| `plugin/` | the wire to Pi Roam: conversations, connectors, news and the guard |
-| `agent/` | his character and rules, in plain English. Edit it and he changes |
-| `bin/`, `tools/` | the `archeon` command he works with; you can use it as well |
-| `voice/` | speech to text and the ear for rhythm |
-| `tests/` | an invisible GNOME to try him in, without touching your desktop |
+<img src="docs/media/architecture.svg" alt="You talk, type or drop files on Archeon. A guard checks everything on its way to Pi Roam and asks in his bubble: Allow once or No. All of it runs on your computer; only the model provider is outside.">
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) to hack on him, and [SECURITY.md](SECURITY.md) to report a hole.
+- **Ears:** [TinyASR](https://github.com/dkaraush/tinyasr), an open speech model of 30 to 40 MB per language, on your processor. 37 language packs.
+- **Memory:** linked Markdown files after [SoMem](https://arxiv.org/abs/2611.11929), each fact with the words of yours it came from. No database, no cloud.
+- **Rhythm:** a small program finds the beat in what your speakers play. He dances to any player, in time.
+- **Hands:** the accessibility interface screen readers use, so your pointer stays where it is.
+- **Fur:** one shader, drawn live. No sprites, no video.
+
+More in **[How he works](docs/how-he-works.md)**. To change him, start with his lines in `gnome/locale/en.js` or his character in
+[`agent/AGENTS.md`](agent/AGENTS.md), then read [CONTRIBUTING.md](CONTRIBUTING.md).
+
+| What works where | |
+|---|---|
+| GNOME 51, Wayland | yes, made here |
+| Other GNOME versions, X11, KDE | no |
+| Working inside apps | GTK out of the box; Qt, Firefox and Electron with accessibility switched on; Chromium no |
+| Everything else | nobody knows yet. [Be the first to find out](https://github.com/realcgslav/archeon/issues/new/choose) |
 
 ## Thanks
 
-- **[Pi Roam](https://pi.dev)** and everyone at Earendil: see the chapter of grovelling above.
-- **Mario Zechner**, for Pi, and for [pi-roam-computer-use](https://github.com/badlogic/pi-roam-computer-use), which gave Archeon the idea for his
-  hands.
-- **[TinyASR](https://github.com/dkaraush/tinyasr)** (Apache 2.0), his ears, and Telegram for opening it.
-- The authors of **[SoMem](https://github.com/Qi202/SoMem)**, for the idea behind his memory.
+- **[Pi Roam](https://pi.dev)** and everyone at Earendil, for the brain.
+- **Mario Zechner**, for Pi, and for [pi-roam-computer-use](https://github.com/badlogic/pi-roam-computer-use), which gave him the idea for his hands.
+- **[TinyASR](https://github.com/dkaraush/tinyasr)** and Telegram for opening it, and the authors of **[SoMem](https://github.com/Qi202/SoMem)**.
 
 Made by [Łukasz Dudzic](https://lukaszdudzic.pl).
 
 [MIT](LICENSE), except the patch for TinyASR, which is [Apache 2.0](voice/LICENSE.tinyasr) like TinyASR itself. He would like it noted that he is priceless.
 
-<sub>Pi is a trademark of Earendil Inc. This project is not affiliated with, endorsed by, or sponsored by Earendil Inc.</sub>
+<sub>A fan project. Pi is a trademark of Earendil Inc. This project is not affiliated with, endorsed by, or sponsored by Earendil Inc. The Pi logo in his bubble is theirs and shows who is thinking.</sub>

@@ -1,5 +1,8 @@
 // What the creature says himself, in the languages his desktop part speaks.
-export type Lang = "en" | "pl";
+import type { Static } from "@earendil-works/pi-roam/v1";
+import type { Lang as LangSchema } from "./contract.ts";
+
+export type Lang = Static<typeof LangSchema>;
 
 const EN = {
 	desk: {
@@ -20,12 +23,16 @@ const EN = {
 	},
 	addEvent: "Add this to the calendar?",
 	removeEvent: "Remove this event from the calendar?",
+	eventUnknown: (id: string) => `I couldn't look this event up, so I can't tell you which one it is. Its id: ${id}`,
+	repeats: "It repeats: all its dates go.",
+	noTitle: "(no title)",
 	calendar: "Calendar",
 	defaultCalendar: "the default one",
 	place: "Place",
 	notes: "Notes",
 	local: "This talks to a service on this computer or in your network.",
-	online: "I have just read something other people wrote, so I ask before I go online.",
+	online: "There are other people's words in this conversation, so I ask before I go online.",
+	onlineTo: (hosts: string) => `Go online to ${hosts}? There are other people's words in this conversation.`,
 	readFile: "Read this file? It may hold passwords or keys.",
 	writeFile: "Save this file?",
 	editFile: "Change this file?",
@@ -70,12 +77,16 @@ const PL: Texts = {
 	},
 	addEvent: "Dodać do kalendarza?",
 	removeEvent: "Usunąć ten wpis z kalendarza?",
+	eventUnknown: (id) => `Nie mogłem znaleźć tego wpisu, więc nie powiem, który to. Jego id: ${id}`,
+	repeats: "Powtarza się: znikną wszystkie terminy.",
+	noTitle: "(bez tytułu)",
 	calendar: "Kalendarz",
 	defaultCalendar: "domyślny",
 	place: "Miejsce",
 	notes: "Opis",
 	local: "To rozmawia z usługą na tym komputerze albo w Twojej sieci.",
-	online: "Przed chwilą czytałem coś, co napisali inni, więc pytam, zanim połączę się z internetem.",
+	online: "W tej rozmowie są słowa innych ludzi, więc pytam, zanim połączę się z internetem.",
+	onlineTo: (hosts) => `Połączyć się z ${hosts}? W tej rozmowie są słowa innych ludzi.`,
 	readFile: "Przeczytać ten plik? Mogą w nim być hasła albo klucze.",
 	writeFile: "Zapisać ten plik?",
 	editFile: "Zmienić ten plik?",

@@ -1,11 +1,12 @@
 // The whole way on a real server with real session workers and a scripted model: the routes, the project made on first
 // use, the gate on direct calls, on a script's calls and on a subagent's, and an MCP server as a connector.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { it } from "node:test";
+import { Workspace, type WorkspaceId, withTicks } from "@earendil-works/pi-roam/v1";
 import { callAnswer } from "@earendil-works/pi-roam/v1/testing";
-import { calls, event, folder, route, script, t, withModel } from "./world.ts";
+import { asServer, calls, entriesOf, event, folder, restart, route, script, seen, withModel } from "./world.ts";
 
 it("lets in nobody without the token", async () => {
 	await assert.rejects(route("GET", "models", undefined, "x".repeat(64)), /403/);
@@ -39,8 +40,31 @@ it("talks, keeps one conversation and lists models and connectors", async () => 
 	assert.equal((await event("answer")).text, "Clean slate.");
 	assert.notDeepEqual(await route("POST", "say", { text: "more" }), said);
 	await event("answer");
-	const talks = JSON.parse(readFileSync(join(folder, "STATE/archeon/talks-list.json"), "utf8"));
-	assert.ok(talks.length >= 1 && existsSync(talks[0].store), JSON.stringify(talks));
+	type Told = { talks: { id: string; turns: { said: string; answer: string }[] }[]; later: number };
+	const { talks, later } = (await route("GET", "talks")) as Told;
+	assert.equal(later, 0);
+	const first = talks.find(({ id }) => id === said.session)!;
+	assert.deepEqual(
+		first.turns.map(({ said, answer }) => [said.split("\n").at(-1), answer.slice(0, 5)]),
+		[
+			["hi", "Hello"],
+			["again", "Clean"],
+		],
+	);
+	assert.equal(talks.length, 2);
+	const kept = join(folder, "STATE/archeon/talks", `${said.session}.json`);
+	assert.equal(statSync(kept).mode & 0o777, 0o600);
+	// Deleted in Pi, it leaves nothing here, and the next message begins anew instead of failing.
+	const { project } = (await route("POST", "setup", {})) as { project: WorkspaceId };
+	await asServer(async (ctx) => {
+		const parent = withTicks(await ctx.get(Workspace, { workspace: project }), "move")!;
+		for (const { id } of talks) await parent.removeWorkspace({ workspace: id as WorkspaceId }, ctx);
+	});
+	for (let left = 50; left > 0 && existsSync(kept); left--) await new Promise((done) => setTimeout(done, 100));
+	assert.ok(!existsSync(kept));
+	const { session } = (await route("POST", "say", { text: "new" })) as { session: string };
+	assert.ok(!talks.some(({ id }) => id === session));
+	await event("answer");
 });
 
 it("rewrites commands, sandboxes the unknown and refuses what the desktop refuses", async () => {
@@ -59,9 +83,7 @@ it("rewrites commands, sandboxes the unknown and refuses what the desktop refuse
 	await route("POST", "answer", { request: (await event("ask")).request, allow: false });
 	assert.equal((await event("answer")).glad, true);
 	assert.ok(existsSync(join(folder, "made")) && !existsSync(join(folder, "refused")));
-	const store = readFileSync(join(t.dataDir, "workers", session, "store.sqlite")).toString("latin1");
-	const wal = join(t.dataDir, "workers", session, "store.sqlite-wal");
-	const all = store + (existsSync(wal) ? readFileSync(wal).toString("latin1") : "");
+	const all = await entriesOf(session);
 	assert.match(all, /sandbox home: archeon desk windows/);
 	assert.match(all, /real version/);
 	assert.match(all, /The user said no to this on the desktop/);
@@ -86,9 +108,8 @@ it("gates a script's calls of a connector, and keeps a yes for good", async () =
 	await route("POST", "answer", { request: ask.request, allow: true, always: true });
 	assert.equal((await event("answer")).text, "First.");
 	assert.equal(calls(), "list_issues\ncreate_issue");
-	const file = join(folder, "CONFIG/archeon/allowed.json");
-	assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), ["mcp__Tracker__create_issue"]);
-	assert.equal(statSync(file).mode & 0o777, 0o600);
+	const allowed = async () => ((await route("GET", "connectors")) as { allowed: string[] }).allowed;
+	assert.deepEqual(await allowed(), ["Tracker: create_issue"]);
 	await route("POST", "say", { text: "go on" });
 	const send = await event("ask");
 	assert.deepEqual([send.kind, send.serious, send.always], ["send", true, undefined]);
@@ -97,24 +118,60 @@ it("gates a script's calls of a connector, and keeps a yes for good", async () =
 	await route("POST", "answer", { request: send.request, allow: true, always: true });
 	await event("answer");
 	assert.equal(calls(), "list_issues\ncreate_issue\ncreate_issue\nsend_message");
-	assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), ["mcp__Tracker__create_issue"]);
+	assert.deepEqual(await allowed(), ["Tracker: create_issue"]);
 });
 
-it("asks before going online after a connector was read, also in a subagent", async () => {
+it("asks once for each host while a conversation holds strangers' words, also in a subagent", async () => {
+	const curl = (host: string) => callAnswer("bash", { command: `curl https://${host}/x` });
 	// Each conversation goes through the whole script: the subagent's first two calls are the main agent's again, and
 	// its own start of a subagent is refused.
 	await withModel([
 		script("return await tools.mcp__Tracker__list_issues({})"),
 		script("return await tools.pi__subagents__tools__spawn({ name: 'helper', task: 'x', wait: true })"),
-		callAnswer("bash", { command: "curl https://example.com" }),
+		curl("example.com"),
 		"Done.",
+		curl("example.com"),
+		curl("en.wikipedia.org"),
+		curl("named.example"),
+		curl("other.example"),
+		"Again.",
+		curl("other.example"),
+		curl("third.example"),
+		"Third.",
 	]);
 	await route("POST", "say", { text: "go" });
-	for (const who of ["the subagent", "the main agent"]) {
-		const ask = await event("ask");
-		assert.equal(ask.command, "curl https://example.com", who);
-		assert.match(String(ask.why), /before I go online/);
-		await route("POST", "answer", { request: ask.request, allow: true });
-	}
+	// The subagent's; the yes holds for the main agent's too.
+	const ask = await event("ask");
+	assert.match(String(ask.why), /^Go online to example\.com\?/);
+	assert.equal(ask.command, "curl https://example.com/x");
+	await route("POST", "answer", { request: ask.request, allow: true });
 	assert.equal((await event("answer")).text, "Done.");
+	await route("POST", "say", { text: "look at named.example, please" });
+	const other = await event("ask");
+	assert.match(String(other.why), /^Go online to other\.example\?/);
+	await route("POST", "answer", { request: other.request, allow: true });
+	await event("answer");
+	// A restart forgets neither the strangers' words nor the yes.
+	await restart();
+	await route("POST", "say", { text: "more" });
+	const third = await event("ask");
+	assert.match(String(third.why), /^Go online to third\.example\?/);
+	await route("POST", "answer", { request: third.request, allow: false });
+	await event("answer");
+	assert.ok(!seen.some(({ type }) => type === "ask"));
+});
+
+it("forgets strangers' words with the conversation, and a yes doesn't hold for the next one", async () => {
+	const curl = callAnswer("bash", { command: "curl https://example.com" });
+	const list = script("return await tools.mcp__Tracker__list_issues({})");
+	await withModel([curl, list, curl, "Done."]);
+	for (const _talk of ["one", "two"]) {
+		await route("POST", "say", { text: "go" });
+		const { request } = await event("ask");
+		assert.equal(calls().split("\n").at(-1), "list_issues");
+		await route("POST", "answer", { request, allow: true });
+		await event("answer");
+		await route("POST", "fresh", {});
+	}
+	assert.equal(calls().split("\n").length, 2);
 });

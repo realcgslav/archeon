@@ -1,0 +1,130 @@
+#!/usr/bin/env node
+// Lets Archeon live for a while without a browser: a fake document, his real code, an hour of his time in about twenty seconds.
+// Finds out whether a change in gnome/pet.js still works with the stand-ins, and whether the demo understands its sentences.
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {registerHooks} from 'node:module';
+import {pathToFileURL} from 'node:url';
+
+const here = import.meta.dirname, src = path.join(here, 'src'), file = f => pathToFileURL(f).href;
+registerHooks({resolve(what, ctx, next) {
+    const lib = /^gi:\/\/(\w+)$/.exec(what)?.[1].toLowerCase() ?? (what.startsWith('resource:') ? 'main' : null);
+    if (lib)
+        return {url: file(path.join(src, 'stand-in', `${lib}.js`)), shortCircuit: true};
+    // the page's own files expect gnome/ next to them, as in site/dist
+    if (what.startsWith('./gnome/'))
+        return {url: file(path.join(here, '..', what.slice(2))), format: 'module', shortCircuit: true};
+    return next(what, ctx);
+}});
+
+// ---- just enough of a browser
+let now = 0, frame = null;
+const gl = new Proxy({}, {get: (_t, k) => /^[A-Z_]+$/.test(k) ? 1 : k.startsWith('uniform') ? (_at, v) => assert.ok(v.every(Number.isFinite), 'a broken number for the shader') : () => 1});
+const pen = new Proxy({}, {get: (t, k) => t[k] ?? (() => {}), set: (t, k, v) => (t[k] = v, true)});
+const element = () => ({style: {}, append() {}, remove() {}, addEventListener() {}, getContext: kind => kind === 'webgl' ? gl : pen});
+Object.defineProperty(globalThis, 'performance', {value: {now: () => now}});
+Object.assign(globalThis, {
+    document: {hidden: false, createElement: element, addEventListener() {}, documentElement: {clientWidth: 1200}},
+    innerWidth: 1200, innerHeight: 800, scrollY: 0, devicePixelRatio: 1, addEventListener() {},
+    requestAnimationFrame: f => (frame = f, 1), cancelAnimationFrame: () => (frame = null),
+});
+const timers = new Map();
+globalThis.setInterval = (f, ms) => (timers.set(f, {ms, at: now + ms}), f);
+globalThis.clearInterval = f => timers.delete(f);
+
+const Main = await import(file(path.join(src, 'stand-in/main.js')));
+const {Pet} = await import(file(path.join(here, '../gnome/pet.js')));
+Main.start();
+const errors = [];
+globalThis.logError = e => errors.push(e);
+const box = (x, y, width, height) => ({hidden: false, getBoundingClientRect() {
+    return {x, y: y - scrollY, width, height};
+}});
+Main.world.blocks = [box(80, 300, 420, 200), box(620, 420, 400, 260), box(150, 900, 700, 300), box(700, 1500, 380, 500)].map(e => new Main.Block(e));
+
+const values = {size: 100, fur: 100, eye: 94, mean: 32, activity: 90, 'sleep-after': 60, iris: 'ice', 'music-dance': true, moods: true};
+const settings = {get_int: k => values[k], get_string: k => values[k], get_boolean: k => values[k], connect: () => 1, disconnect() {}};
+const seen = {modes: new Set(), games: new Set(), calls: new Set()};
+const hook = name => (...a) => {
+    seen.calls.add(name);
+    return name === 'iconPos' ? [1180, 20] : a;
+};
+const pet = new Pet(settings, Object.fromEntries(['sound', 'click', 'dropped', 'thrown', 'fell', 'sulk', 'tickled', 'lifted', 'docked', 'iconPos', 'menu', 'placed'].map(n => [n, hook(n)])));
+pet.start();
+pet.hour = 12;
+
+const run = seconds => {
+    for (const end = now + seconds * 1000; now < end;) {
+        now += 1000 / 60;
+        for (const [f, t] of [...timers]) {
+            if (now >= t.at && timers.has(f)) {
+                t.at = now + t.ms;
+                f();
+            }
+        }
+        const f = frame;
+        f?.(now);
+        seen.modes.add(pet.mode);
+        seen.games.add(pet.lastPlay);
+        assert.ok(Number.isFinite(pet.x + pet.y), 'he lost his place');
+        assert.ok(pet.ghost || pet.x > -5 && pet.x < 1205 && pet.y > -200 && pet.y < 810, `he left the page: ${pet.x}, ${pet.y}`);
+    }
+};
+const hand = (name, x, y) => pet.hit.emit(name, {get_button: () => 1, get_coords: () => [x, y]});
+
+run(5);
+for (let i = 0; i < 360; i++) {
+    Main.world.pointer = [Math.random() * 1200, Math.random() * 800];
+    globalThis.scrollY = i % 4 ? scrollY : Math.random() * 1400;
+    pet.active();
+    run(10);
+}
+// climbing is rare, so he is asked for it, from the ground
+Object.assign(pet, {x: 300, y: 800 - pet.base(), on: null, mode: 'stand', walk: null, crouch: null, oops: null, ouch: 0, hang: 0});
+pet._start(pet._climb());
+run(15);
+Object.assign(pet, {x: 560, y: 800 - pet.base(), on: null, mode: 'stand', walk: null, crouch: null, oops: null, ouch: 0, hang: 0});
+pet._start(pet._hangout());
+run(12);
+// picked up in the middle of the page and thrown
+Object.assign(pet, {x: 600, y: 600, on: null, mode: 'air'});
+pet._stop();
+Object.assign(pet, {mode: 'air', vx: 0, vy: 0});
+pet.active();
+const [x, y] = [pet.x, pet.y], d = x > 600 ? -1 : 1;
+hand('button-press-event', x, y);
+for (let i = 1; i < 12; i++) {
+    hand('motion-event', x + d * i * i * 3, y - i * 6);
+    run(1 / 60);
+}
+hand('button-release-event', x + d * 360, y - 66);
+run(6);
+// rubbed, wherever he is
+for (let i = 0; i < 240; i++) {
+    hand('motion-event', pet.x + Math.sin(i * .6) * 20, pet.y + 18);
+    run(1 / 60);
+}
+pet.dock();
+run(4);
+assert.equal(pet.root.visible, false, 'he hides in the bar');
+pet.undock();
+run(4);
+assert.deepEqual(errors, []);
+for (const m of ['air', 'stand', 'wall', 'bar'])
+    assert.ok(seen.modes.has(m), `never got to: ${m}`);
+assert.ok(seen.games.size > 9, `only ${seen.games.size} games in an hour`);
+for (const c of ['lifted', 'thrown', 'tickled', 'fell', 'docked', 'placed'])
+    assert.ok(seen.calls.has(c), `never called: ${c}`);
+
+// ---- the pretend desktop
+const {parse, layout} = await import(file(path.join(src, 'desk.js')));
+const all = ['browser', 'terminal', 'files'], where = t => layout(parse(t), all);
+assert.deepEqual(where('browser left, terminal and files right'), {browser: [0, 0, 50, 100], terminal: [50, 0, 50, 50], files: [50, 50, 50, 50]});
+assert.deepEqual(where('Put the terminal on the right and the browser on the left, please'), {browser: [0, 0, 50, 100], terminal: [50, 0, 50, 100]});
+assert.deepEqual(where('left: files, right: browser'), {files: [0, 0, 50, 100], browser: [50, 0, 50, 100]});
+assert.deepEqual(Object.keys(where('leave only the terminal')), ['terminal']);
+assert.equal(Object.keys(where('grid')).length, 3);
+for (const [t, what] of [['back', 'back'], ['put the windows back', 'back'], ['put it back', 'back'], ['dark mode', 'dark'], ['turn off dark mode', 'light'], ['quieter', 'real'], ['volume 30', 'real']])
+    assert.equal(parse(t)?.do, what, t);
+assert.equal(parse('order me a pizza'), null);
+console.log(`fine: ${seen.games.size - seen.games.has(undefined)} games, ${[...seen.modes].join(' ')}`);

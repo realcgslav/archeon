@@ -10,6 +10,9 @@ export default {
     blind: 'Tego okna nie oglądam. Sam mi zabroniłeś.', noSee: 'Mam zakaz patrzenia w okna. Zmienisz to w ustawieniach.',
     welcome: k => `Cześć. Jestem Archeon i teraz tu mieszkam. Kliknij mnie${k ? ` albo naciśnij ${k}` : ''}, żeby pogadać. Rzucać też można, jeśli musisz.`,
     welcomeNoPi: 'Cześć. Jestem Archeon i teraz tu mieszkam. Głaskać i rzucać można od razu. Do rozmowy i pomagania potrzebuję Pi Roam, a jeszcze go tu nie ma.',
+    welcomeNoModel: 'Cześć. Jestem Archeon i teraz tu mieszkam. Głaskać i rzucać można za darmo. Do myślenia potrzebuję jeszcze modelu: zaloguj się do jakiegoś w Pi i jestem Twój.',
+    signIn: 'Zaloguj się do modelu',
+    hint: {text: 'O nic mnie jeszcze nie poprosiłeś. Podejrzane. Sprawdź mnie:', dark: 'Tryb ciemny', light: 'Tryb jasny', no: 'Daj mi spokój'},
     noPi: 'Do myślenia potrzebuję Pi Roam, a nie widzę go tutaj. Na razie jestem tylko ładny.',
     noPlugin: 'Pi tu jest, ale jeszcze mnie nie zna. Brakuje tam mojej wtyczki.',
     noTools: 'Moje narzędzia nie są zainstalowane, więc nie sięgam do kalendarza, przypomnień ani większości pulpitu. W instrukcji jest, jak je dodać.',
@@ -32,7 +35,7 @@ export default {
     },
     ok: 'Dobra', done: 'Gotowe', talk: 'Powiedz', hear: 'Słucham…', hearFree: 'Słucham. Kliknij, gdy skończysz.', unmute: 'Włączaj na czas mówienia',
     muted: 'Masz wyciszony mikrofon. Mogę go włączać tylko na czas, gdy do mnie mówisz, i zaraz potem wyciszać.',
-    noVoice: 'Nie mam jeszcze uszu. Uruchom w terminalu „archeon voice”, to je sobie zbuduję.',
+    noVoice: 'Nie mam jeszcze uszu. Uruchom to w terminalu, a wyrosną:', copy: 'Skopiuj',
     deaf: {silence: 'Nic nie usłyszałem.', muted: 'Z mikrofonu leci sama cisza. Jest wyciszony?', microphone: 'Nie mogę dostać się do mikrofonu.', model: 'Zawiesił mi się słuch. Napisz albo spróbuj jeszcze raz.'},
     sendIt: 'Wyślij', dontSend: 'Nie wysyłaj',
     nudge: {
@@ -44,13 +47,14 @@ export default {
         task: (t, m) => `${t}: skończone po ${m} min.`,
     },
     allow: 'Pozwól raz', always: 'Zawsze pozwalaj', allowAll: 'Na całe zadanie', close: 'Zamknij', no: 'Nie', answer: 'Odpowiedz…', write: 'Napisz…', send: 'Wyślij', whole: 'Całość w Pi', inPi: 'Otwórz w Pi', news: n => `Co nowego (${n})`,
-    mWrite: 'Napisz do Archeona', mIn: 'Schowaj na pasek', mOut: 'Wypuść na pulpit', mFresh: 'Zacznij nową rozmowę', mSleep: 'Uśpij', mHelp: 'Co umiesz?', mPrefs: 'Ustawienia', mPi: 'Otwórz Pi', mOff: 'Wyłącz całkiem',
+    mWrite: 'Napisz do Archeona', mIn: 'Schowaj na pasek (albo kliknij ikonę)', mOut: 'Wypuść na pulpit (albo kliknij ikonę)', mFresh: 'Zacznij nową rozmowę', mSleep: 'Uśpij', mHelp: 'Co umiesz?', mPrefs: 'Ustawienia', mPi: 'Otwórz Pi', mOff: 'Wyłącz (wróci z aplikacji Rozszerzenia)',
     help: {
         text: 'Upuść mnie na okno, to na nie spojrzę. Karm mnie plikami. Albo po prostu powiedz:',
         examples: ['Przeglądarka i terminal obok siebie', 'Przypomnij mi za 20 minut, żeby się przeciągnąć', 'Co mam jutro w kalendarzu?'],
         connected: l => `Podłączone: ${l.join(', ')}. O to też pytaj.`,
         none: 'Nie mam jeszcze łączników. Dodaj jakiś w Pi, a zajrzę do poczty, zadań albo notatek.',
         noPi: 'Bez Pi umiem się bawić, tańczyć i słuchać krótkich poleceń, jak „ciszej”, „tryb ciemny” albo „pokaż terminal”. Do reszty potrzebuję Pi Roam.',
+        noModel: 'Bez modelu umiem się bawić, tańczyć i słuchać krótkich poleceń, jak „ciszej”, „tryb ciemny” albo „pokaż terminal”. Do myślenia potrzebuję modelu: zaloguj się do niego w Pi.',
         add: 'Łączniki',
     },
     quick: {
@@ -99,8 +103,8 @@ export default {
         shot: 'Zaznacz, co ma być na zrzucie', lock: 'Blokuję', sleep: 'Usypiam komputer', onoff: 'podaj on albo off', level: 'podaj liczbę, np. 30, +10 albo -10', unknown: 'nie znam takiego polecenia',
     },
     prefs: {
-        look: 'Wygląd', body: 'Ciało', bodyHint: 'Zmiany widać od razu na pulpicie.', size: 'Rozmiar', fur: 'Futro', eye: 'Oczy', mean: 'Wredność spojrzenia', meanHint: 'Jak nisko opadają mu powieki', iris: 'Kolor oczu', irises: {ice: 'Lodowe', honey: 'Miodowe', moss: 'Zielone', heather: 'Fioletowe'},
-        acts: 'Zachowanie', desktop: 'Na pulpicie', activity: 'Ruchliwość', activityHint: '0 oznacza, że sam nie skacze', sleep: 'Zasypia po', sleepHint: 'Sekundy bez Twojej uwagi',
+        look: 'Wygląd', body: 'Ciało', bodyHint: 'Zmiany widać od razu na pulpicie.', size: 'Rozmiar', fur: 'Futro', eye: 'Oczy', mean: 'Wredność spojrzenia', meanHint: 'Jak nisko opadają mu powieki', iris: 'Kolor oczu', irises: {ice: 'Lodowe', honey: 'Miodowe', moss: 'Zielone', heather: 'Fioletowe'}, bubble: 'Dymek', bubbles: {light: 'Biały', system: 'Jak system', dark: 'Ciemny'},
+        acts: 'Zachowanie', desktop: 'Na pulpicie', activity: 'Ruchliwość', activityHint: '0 oznacza, że sam nie skacze', sleep: 'Zasypia po', sleepHint: 'Bez Twojej uwagi', seconds: n => `${n} s`, minutes: n => `${n} min`,
         full: 'Chowaj się na pełnym ekranie', fullHint: 'Wraca, gdy z niego wyjdziesz', dance: 'Tańczy przy muzyce', danceHint: 'Łapie rytm z głośników, nie z mikrofonu. Nic nie zapisuje', moods: 'Ma humory i pory dnia', moodsHint: 'Wieczorem jest senny, a po serii rzutów się obraża', sounds: 'Dźwięki', soundsHint: 'Tylko gdy się z nim bawisz albo także jego kroki, bardzo cicho. Cisza w trybie „Nie przeszkadzać”, na pełnym ekranie i gdy działa mikrofon', soundKinds: {off: 'Wyłączone', touch: 'Zabawa', all: 'Wszystko'},
         keys: 'Skróty', newKey: 'Naciśnij nowy skrót', newKeyHint: 'Esc anuluje, Backspace usuwa skrót.', cancel: 'Anuluj', noKey: 'Brak', talk: 'Napisz albo powiedz', talkHint: 'Naciśnij, żeby pisać. Przytrzymaj, żeby mówić', dictate: 'Dyktuj w miejsce kursora', dictateHint: 'Przytrzymaj i mów. Krótkie naciśnięcie zaczyna, drugie kończy',
         chat: 'Rozmowa', how: 'Jak mówi', lang: 'Język', langHint: 'Własne teksty i przyciski ma po angielsku i po polsku. W pozostałych językach tylko odpowiada', auto: 'Taki, w jakim piszę', snark: 'Złośliwość', snarkHint: 'W rozmowie. Przy zgodach i awariach i tak mówi wprost',
@@ -109,6 +113,6 @@ export default {
         models: 'Modele', modelsHint: 'Od dostawców podłączonych w Pi Roam, na Twoim koncie. Zmiana działa od następnej wiadomości.', modelsNone: 'Pi nie odpowiada, więc nie ma tu listy modeli. Dotychczasowy wybór zostaje.', chatModel: 'Do rozmowy', fixModel: 'Do okien i plików', fixModelHint: 'Ogląda obraz, więc przydaje się mocniejszy', automatic: 'Automatycznie',
         connectors: 'Łączniki', conHint: 'Działa tu każdy serwer MCP dodany w Pi Roam: poczta, zadania, notatki, Twój własny. Czyta od razu, a zanim coś wyśle, zapisze albo usunie, pyta.', add: 'Dodaj w Pi Roam', refresh: 'Odśwież', conNone: 'Nie ma jeszcze łączników', conNoneHint: 'Dodaj jakiś w Pi Roam, a pojawi się tutaj', conOff: 'Pi nie odpowiada', conOffHint: 'Uruchom Pi Roam i odśwież', howTo: 'Jak to ustawić', watch: 'Nowości', watchHint: 'Mówi o nowych rzeczach, które są ważne', watchFailed: 'Nie udało się. Poproś go, żeby to dla Ciebie obserwował',
         status: {connected: 'Połączony', connecting: 'Łączy się…', signIn: 'Czeka na zalogowanie w Pi', failed: 'Nie działa, zajrzyj do Pi'}, tools: n => `narzędzia: ${n}`, where: {global: 'wszędzie w Pi', archeon: 'tylko dla Archeona'},
-        privacy: 'Prywatność', windows: 'Okna', windowsHint: 'Obraz okna trafia do wybranego modelu tylko wtedy, gdy upuścisz na nie Archeona.', see: 'Może oglądać okna', browsers: 'Może klikać i pisać w przeglądarkach', browsersHint: 'Wyłączone: tylko na nie patrzy. Włączone: i tak za każdym razem pyta', selection: 'Widzi zaznaczony tekst', selectionHint: 'Tylko gdy do niego piszesz lub mówisz. Dymek pokazuje, co dołączy', never: 'Nigdy nie oglądaj (klasy okien, po przecinku)',
+        privacy: 'Prywatność', windows: 'Okna', windowsHint: 'Obraz okna trafia do wybranego modelu tylko wtedy, gdy upuścisz na nie Archeona.', see: 'Może oglądać okna', browsers: 'Może klikać i pisać w przeglądarkach', browsersHint: 'Wyłączone: tylko na nie patrzy. Włączone: i tak za każdym razem pyta', selection: 'Widzi zaznaczony tekst', selectionHint: 'Tylko gdy do niego piszesz lub mówisz. Dymek pokazuje, co dołączy', never: 'Nigdy nie oglądaj', neverHint: 'Nie widzi i nie czyta tych programów, nie bierze też z nich zaznaczonego tekstu.', neverAdd: 'Dodaj program', neverFind: 'Szukaj programu', neverRemove: name => `Znów pozwól patrzeć na: ${name}`, neverOther: 'Inne, według klasy okna, po przecinku',
     },
 };

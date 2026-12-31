@@ -78,18 +78,26 @@ const Fur = GObject.registerClass({GTypeName: `ArcheonFur${GLib.get_monotonic_ti
         return s;
     }
 
+    // Handing a number over to the graphics card costs more than working it out, so only what changed goes
     u(name, ...v) {
+        const was = (this.given ??= {})[name];
+        if (was && v.every((x, i) => Math.abs(x - was[i]) <= 1e-7))
+            return;
+        this.given[name] = v;
         this.set_uniform_float(name, v.length, v);
     }
 });
 
 export class Pet {
-    // hooks: click(), dropped(win), thrown(), docked(), menu(event), sound(name, touch)
+    // hooks: click(), dropped(win), thrown(), docked(), menu(event), sound(name, touch), area(monitor)?
     constructor(settings, hooks) {
         this.s = settings;
         this.hooks = hooks;
         this.look = {};
         this.jab = null;
+        // false: the person asked the desktop for less motion
+        this.moves = true;
+        this.paused = false;
         this.root = new Clutter.Actor({reactive: false});
         this.aim = new St.Widget({style_class: 'archeon-aim', visible: false});
         this.shade = new St.DrawingArea({width: 100, height: 20});
@@ -166,7 +174,8 @@ export class Pet {
             this.look[k] = this.s.get_int(k);
         // 1 unless the whole desktop is scaled by an integer in physical pixels
         this.look.size *= St.ThemeContext.get_for_stage(global.stage).scale_factor;
-        this.act = this.s.get_int('activity') / 100;
+        this.set = this.s.get_int('activity') / 100;
+        this.act = this.moves ? this.set : 0;
         this.sleepAfter = this.s.get_int('sleep-after');
         this.dances = this.s.get_boolean('music-dance');
         this.moods = this.s.get_boolean('moods');
@@ -195,8 +204,38 @@ export class Pet {
         Object.assign(this, {mode: 'air', on: null, walk: null, tumble: false});
     }
 
+    // Less motion: he stands, breathes and blinks, and still falls when he is thrown
+    motion(on) {
+        if (on === this.moves)
+            return;
+        this.moves = on;
+        this.act = on ? this.set : 0;
+        this._stop();
+        this.walk = this.crouch = null;
+        this.wave = this.arms = 0;
+        this.active();
+    }
+
+    // Nobody can see him: in the overview nothing of him runs
+    pause(on) {
+        this.paused = on;
+        if (on)
+            this._halt();
+        else
+            this.active();
+    }
+
+    _halt() {
+        this.tl.stop();
+        if (this.slow)
+            GLib.source_remove(this.slow);
+        this.slow = 0;
+    }
+
     // Full frame rate only while something moves
     active() {
+        if (this.paused)
+            return;
         if (this.slow) {
             GLib.source_remove(this.slow);
             this.slow = 0;
@@ -207,9 +246,13 @@ export class Pet {
         }
     }
 
-    _calm(ms) {
+    // A frame every ms. pace: how fast his own time goes then; at rest he breathes slower than he plays
+    _calm(ms, pace = 1) {
+        if (this.paused)
+            return;
         if (this.tl.is_playing())
             this.tl.stop();
+        this.slowPace = pace;
         if (this.slow && this.slowMs === ms)
             return;
         if (this.slow)
@@ -227,7 +270,7 @@ export class Pet {
     }
 
     bounds() {
-        const m = this.monitor(), a = Main.layoutManager.getWorkAreaForMonitor(m.index);
+        const m = this.monitor(), a = this.hooks.area?.(m) ?? Main.layoutManager.getWorkAreaForMonitor(m.index);
         return {l: m.x, r: m.x + m.width, t: a.y, b: a.y + a.height};
     }
 
@@ -413,7 +456,7 @@ export class Pet {
 
     // A jump starts with a crouch, the take-off comes after it
     hop(vx, vy, more = {}) {
-        if (this.mode !== 'stand' || this.held || this.isDocked || this.crouch || this.on?.cling)
+        if (!this.moves || this.mode !== 'stand' || this.held || this.isDocked || this.crouch || this.on?.cling)
             return;
         this.walk = null;
         this.crouch = {t: 0, vx, vy, ...more};
@@ -421,7 +464,7 @@ export class Pet {
     }
 
     go(x) {
-        if (this.mode !== 'stand' || this.crouch || this.on?.cling)
+        if (!this.moves || this.mode !== 'stand' || this.crouch || this.on?.cling)
             return;
         this.walk = {x};
         this.active();
@@ -430,7 +473,7 @@ export class Pet {
     // Jumps to a place on the screen, sticks to the glass there and pokes it. Answers in how many seconds the paw
     // arrives; 0: not now. Works while he is busy, unlike his games.
     poke(x, y) {
-        if (this.held || this.isDocked || this.oops || this.ouch > 0 || this.on?.cling)
+        if (!this.moves || this.held || this.isDocked || this.oops || this.ouch > 0 || this.on?.cling)
             return 0;
         this.wake();
         this._stop();
@@ -499,24 +542,25 @@ export class Pet {
     cheer() {
         this.happy = 1;
         this.until = this.T + 2.4;
-        this.arms = 1.5;
+        this.arms = this.moves ? 1.5 : 0;
         this.hop(0, -430);
         this.active();
     }
 
     yawn() {
-        if (this.mood === 'idle' && this.mode === 'stand' && !this.busy)
+        if (this.moves && this.mood === 'idle' && this.mode === 'stand' && !this.busy)
             this._start(this._yawn());
     }
 
     // Eats a file: snaps, chews and swallows
     eat() {
         this.wake();
-        this._start(this._eating());
+        if (this.moves)
+            this._start(this._eating());
     }
 
     hello() {
-        this.wave = 1.8;
+        this.wave = this.moves ? 1.8 : 0;
         this.active();
     }
 
@@ -581,17 +625,23 @@ export class Pet {
             this._lost();
         mend(this, SOUND);
         mend(this.Y, {gx: 0, gy: 0, vx: 0, vy: 0, hx: 0, hy: 0});
-        const dt = Math.min(.04, el);
+        const dt = this.slow ? Math.min(el, this.slowMs / 700) * this.slowPace : Math.min(.04, el);
+        this._seat();
         const [mx, my] = global.get_pointer();
         if (Math.hypot(mx - this.mouse[0], my - this.mouse[1]) > 2) {
             this.mouse = [mx, my];
             this.moved = this.T;
             this.seen = n;
         }
-        const ws = this.isDocked ? [] : this.windows();
+        // at rest the windows are looked over twice a second; the one he stands on tells by itself when it moves
+        if (!this.slow || this.slowMs < 100 || n - (this.scanned ?? 0) > 5e5) {
+            this.around = this.isDocked ? [] : this.windows();
+            this.scanned = n;
+        }
+        const ws = this.around;
         for (let i = 0; i < 2; i++)
             this._phys(dt / 2, ws);
-        // sleep and rest count real time, movement at most 40 ms per frame
+        // sleep and rest count real time, movement at most 40 ms per frame, or as slowly as the rest goes
         this.idle += el - dt;
         this._mind(dt, ws);
         this._limbs(dt);
@@ -599,26 +649,50 @@ export class Pet {
         this._pace();
     }
 
+    // At rest he looks at the window under him only a few times a second, so it says itself when it moves
+    _seat() {
+        const w = this.on?.w ?? null;
+        if (w === this.seat)
+            return;
+        for (const id of this.seatIds ?? [])
+            this.seat.disconnect(id);
+        this.seat = w;
+        this.seatIds = w?.get_id ? ['position-changed', 'size-changed', 'notify::minimized', 'unmanaging'].map(s => w.connect(s, () => this.active())) : [];
+    }
+
     _pace() {
         const Y = this.Y;
         if (this.isDocked && this.k < .02) {
-            this.root.hide();
-            this._calm(this.busy ? 60 : 1000);
+            this._put(this.root, 'visible', false);
             this.hooks.placed();
+            // in the panel only the dots of a bubble move
+            if (this.busy)
+                this._calm(60);
+            else
+                this._halt();
             return;
         }
-        if (this.jab || (this.play && !this.pose.rest) || this.ouch > 0 || this.nag || this.feed) {
+        if (this.jab || (this.play && !this.pose.rest) || this.ouch > 0 || this.nag && this.moves || this.feed) {
             this.active();
             return;
         }
         const still = this.grounded() && !this.held && Math.abs(this.vx) + Math.abs(this.vy) < 4 && Math.abs(this.av) < .03 && Math.abs(this.sq) < .004 && this.k > .99 && this.mode === 'stand' && !this.walk && !this.crouch && this.wave <= 0 && this.arms <= 0 && Math.abs(this.comp) < .01 && this.leg > .98 && Math.abs(this.sit - Math.round(this.sit)) < .02;
-        const face = this.mood === 'work' || this.mood === 'look' || this.on?.cling || this.roll > 0 || this.dizzy > .05 || Y.bl >= 0 || this.touch > .05 || this.tickle > 0 || this.happy > .02 || this.wide > .05 || Math.abs(Y.vx) + Math.abs(Y.vy) > .05 || this.T - this.moved < .35;
-        if (still && this.mood === 'sleep' && this.idle > this.sleepAfter + 45)
-            this._calm(1000);
-        else if (still && !face)
-            this._calm(this.mood === 'sleep' ? 120 : this.sit > .5 && this.on ? 33 : 85);
-        else
+        // somebody plays with him, or his whole head moves
+        const lively = this.on?.cling || this.roll > 0 || this.dizzy > .05 || this.touch > .05 || this.tickle > 0 || this.happy > .02;
+        // only the eyes move: half the frames are enough for them
+        const face = this.mood === 'work' || this.mood === 'look' || Y.bl >= 0 || this.wide > .05 || Math.abs(Y.vx) + Math.abs(Y.vy) > .15 || this.T - this.moved < .35;
+        if (!still || lively)
             this.active();
+        else if (this.mood === 'sleep' && this.idle > this.sleepAfter + 45)
+            this._calm(1000, .04);
+        else if (face)
+            this._calm(33);
+        else if (this.mood === 'sleep')
+            this._calm(300, .33);
+        else if (this.sit > .5 && this.on)
+            this._calm(45);
+        else
+            this._calm(200, .47);
     }
 
     _phys(dt, ws) {
@@ -783,7 +857,7 @@ export class Pet {
             this.cv += cl(v / 62, 3, 17);
             this.sv += cl(v / 420, .3, 3);
             this.ang = near0(this.ang);
-            const run = sure ? cl(this.vx * .06, -this.r * .5, this.r * .5) : this.vx * .16;
+            const run = !this.moves ? 0 : sure ? cl(this.vx * .06, -this.r * .5, this.r * .5) : this.vx * .16;
             this.pace = this.vx * .5;
             this.walk = Math.abs(run) > 9 ? {x: this.x + run, brisk: true} : null;
             this.vx = this.vy = 0;
@@ -1521,7 +1595,7 @@ export class Pet {
         this.nag += dt;
         this.idle = 0;
         // first he stomps without a break, then in bursts, to spare the battery
-        const t = this.nag, on = t < 25 || t % 14 < 3;
+        const t = this.nag, on = this.moves && (t < 25 || t % 14 < 3);
         if (this.mode !== 'stand')
             return;
         if (on) {
@@ -1862,7 +1936,7 @@ export class Pet {
         this.wide *= this.mood === 'look' || this.mood === 'listen' ? 1 : Math.exp(-dt * .8);
         const hurt = this.ouch > 0;
         this.ouch = this.held ? 0 : Math.max(0, this.ouch - dt);
-        if (hurt && !this.ouch && this.mood === 'idle' && !this.held && !this.busy && this.mode === 'stand')
+        if (hurt && !this.ouch && this.moves && this.mood === 'idle' && !this.held && !this.busy && this.mode === 'stand')
             this._start(this._shake());
         // while you are at the computer he plays for longer and only takes short naps
         const here = GLib.get_monotonic_time() - (this.seen ?? 0) < this.sleepAfter * 1e6;
@@ -1873,7 +1947,8 @@ export class Pet {
                 this.nap = this.idle + rnd(45, 100) * (1.6 - this.act) * (this.night ? 4 : 1);
             } else {
                 this.tired = true;
-                this._start(this._yawn());
+                if (this.moves)
+                    this._start(this._yawn());
             }
         }
         if (this.mood === 'sleep' && this.idle > this.nap && this.act > 0 && GLib.get_monotonic_time() - (this.seen ?? 0) < 2e7) {
@@ -2066,25 +2141,37 @@ export class Pet {
         Y.out = Y.c.map(v => Math.max(v, b));
     }
 
+    // Sets a property of an actor only when it changed: asking Clutter each time is what costs
+    _put(actor, what, ...v) {
+        const was = (this.given ??= new Map()).get(actor) ?? this.given.set(actor, {}).get(actor);
+        if (was[what]?.every((x, i) => x === v[i] || Math.abs(x - v[i]) < 1e-5))
+            return;
+        was[what] = v;
+        if (typeof actor[`set_${what}`] === 'function' && v.length > 1)
+            actor[`set_${what}`](...v);
+        else
+            actor[what] = v[0];
+    }
+
     _draw(ws) {
         const r = this.r, w = this.look.size * FIT, b = this.bounds(), Y = this.Y, L = this.look;
-        this.root.visible = true;
-        this.body.set_position(this.x - w / 2, this.y - w / 2);
-        this.body.set_scale(Math.max(.01, this.k), Math.max(.01, this.k));
-        this.hit.visible = !this.isDocked;
-        this.hit.set_size(r * 2, r * 2.15);
-        this.hit.set_position(this.x - r, this.y - r);
+        this._put(this.root, 'visible', true);
+        this._put(this.body, 'position', this.x - w / 2, this.y - w / 2);
+        this._put(this.body, 'scale', Math.max(.01, this.k), Math.max(.01, this.k));
+        this._put(this.hit, 'visible', !this.isDocked);
+        this._put(this.hit, 'size', r * 2, r * 2.15);
+        this._put(this.hit, 'position', this.x - r, this.y - r);
         let gy = b.b;
         for (const q of ws) {
             if (this.x > q.x && this.x < q.x + q.W && q.y >= this.y + r * .6 && q.y < gy && q.y - r * 2.1 > b.t && this._clear(q, this.x, ws))
                 gy = q.y;
         }
         const hh = Math.max(0, gy - this.y - this.base()), sc = 1 / (1 + hh / 130);
-        this.shade.visible = !this.isDocked && !this.on?.cling && this.mode !== 'wall' && this.mode !== 'bar' && !this.ghost;
-        this.shade.set_size(r * 1.9, r * .34);
-        this.shade.set_position(this.x - r * .95, gy - r * .19);
-        this.shade.set_scale(1.1 - sc * .15, 1);
-        this.shade.opacity = 255 * sc * .8;
+        this._put(this.shade, 'visible', !this.isDocked && !this.on?.cling && this.mode !== 'wall' && this.mode !== 'bar' && !this.ghost);
+        this._put(this.shade, 'size', r * 1.9, r * .34);
+        this._put(this.shade, 'position', this.x - r * .95, gy - r * .19);
+        this._put(this.shade, 'scale', 1.1 - sc * .15, 1);
+        this._put(this.shade, 'opacity', 255 * sc * .8);
 
         const br = this.mood === 'sleep' ? Math.sin(this.T * 1.7) * .035 : Math.sin(this.T * 2.6) * .012;
         const c = Math.cos(-this.sa), n = Math.sin(-this.sa), A = 1 / (1 - this.sq), P = 1 / (1 + this.sq * .62), kb = 1 - br;
@@ -2141,10 +2228,9 @@ export class Pet {
 
     destroy() {
         this._cancelDrag();
-        this.tl.stop();
-        if (this.slow)
-            GLib.source_remove(this.slow);
-        this.slow = 0;
+        this._halt();
+        this.on = null;
+        this._seat();
         this.s.disconnect(this._sid);
         this._scale.disconnect(this._scid);
         this.root.destroy();

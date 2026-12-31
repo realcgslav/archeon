@@ -1,3 +1,4 @@
+import Atk from 'gi://Atk';
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -9,11 +10,11 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as Volume from 'resource:///org/gnome/shell/ui/status/volume.js';
-import {Brain, canHear, Desk, Ear, lastSeen, markSeen, Reminders, TERMINAL, Tunes, VOICE, Watch} from './brain.js';
+import {Brain, canHear, Desk, Ear, lastSeen, markSeen, Reminders, talked, TERMINAL, Tunes, VOICE, Watch} from './brain.js';
 import {Hands} from './hands.js';
 import {LOCALES, words} from './locale/index.js';
 import {Pet} from './pet.js';
-import {GUIDE, piRoam, piUrl, readToken, tools} from './pi.js';
+import {COMMAND, follow, GUIDE, piRoam, piUrl, readToken, tools} from './pi.js';
 import {Sounds} from './sounds.js';
 
 const pick = a => a[Math.random() * a.length | 0];
@@ -37,6 +38,7 @@ export class Archeon {
 
     enable() {
         this._s = this.getSettings();
+        follow(true);
         this._ids = [];
         this._w = words(this._s.get_string('lang'));
         this._on(this._s, 'changed::lang', () => {
@@ -77,10 +79,22 @@ export class Archeon {
             },
             menu: () => this._btn.menu.open(),
             placed: () => this._place(),
+            // asked for at every frame, and it changes only with the panels and screens
+            area: m => this._areas.get(m.index) ?? this._areas.set(m.index, Main.layoutManager.getWorkAreaForMonitor(m.index)).get(m.index),
         });
+        this._areas = new Map();
+        for (const [o, s] of [[global.display, 'workareas-changed'], [Main.layoutManager, 'monitors-changed']]) {
+            this._on(o, s, () => {
+                this._areas.clear();
+                this._pet.active();
+            });
+        }
+        this._style = St.Settings.get();
+        this._on(this._style, 'notify::enable-animations', () => this._pet.motion(this._style.enable_animations));
         this._layer = new Clutter.Actor({reactive: false});
         Main.layoutManager.uiGroup.insert_child_above(this._layer, global.window_group);
         this._layer.add_child(this._pet.root);
+        this._pet.motion(this._style.enable_animations);
         this._pet.start();
         if (this._s.get_boolean('docked'))
             this._pet.dock();
@@ -88,9 +102,14 @@ export class Archeon {
         this._on(Main.overview, 'showing', () => {
             this._close();
             this._layer.hide();
+            this._pet.pause(true);
         });
-        this._on(Main.overview, 'hidden', () => this._layer.show());
+        this._on(Main.overview, 'hidden', () => {
+            this._layer.show();
+            this._pet.pause(false);
+        });
         this._layer.visible = !Main.overview.visible;
+        this._pet.pause(Main.overview.visible);
         this._on(global.display, 'in-fullscreen-changed', () => this._fullscreen());
         // A short press: writing. Holding: speaking, until you let go.
         Main.wm.addKeybinding('talk', this._s, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT | Meta.KeyBindingFlags.TRIGGER_RELEASE,
@@ -116,6 +135,10 @@ export class Archeon {
         this._tunes = new Tunes(() => this._s.get_boolean('music-dance'), on => (this._pet.music = on), b => this._pet.beat(b));
         this._on(this._s, 'changed::music-dance', () => this._tunes.look());
         const away = Date.now() - lastSeen();
+        // Somebody who was greeted and then never said a word is asked once, much later: a while after the first hello, or
+        // soon after the next login
+        if (!this._s.get_boolean('tried'))
+            this._hintAt = Date.now() + (this._s.get_boolean('welcomed') ? 90_000 : 20 * 60_000);
         if (this._s.get_boolean('welcomed'))
             this._later(1800, () => this._greet(away, true));
         else
@@ -143,6 +166,8 @@ export class Archeon {
         this._desk?.destroy();
         for (const [o, id] of this._ids ?? [])
             o.disconnect(id);
+        // closing the bubble would bring up the next question
+        this._asks = [];
         for (const t of this._timers ?? [])
             GLib.source_remove(t);
         this._timers?.clear();
@@ -155,6 +180,7 @@ export class Archeon {
         this._tunes?.destroy();
         this._close();
         this._brain?.destroy();
+        follow(false);
         this._pet?.destroy();
         this._sounds?.destroy();
         this._layer?.destroy();
@@ -190,6 +216,14 @@ export class Archeon {
         this._img = new St.Icon({gicon: this._gi.on, icon_size: 20});
         this._img.set_pivot_point(.5, .6);
         this._badge = new St.Widget({style_class: 'archeon-badge', visible: false, x_expand: true, y_expand: true, x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.START});
+        // now and then the panel showed nothing in place of the icon until it was set again, so it is, once it has its place
+        const placed = this._img.connect('notify::allocation', () => {
+            this._img.disconnect(placed);
+            this._later(50, () => {
+                this._img.gicon = null;
+                this._img.gicon = this._gi.on;
+            });
+        });
         box.add_child(this._img);
         box.add_child(this._badge);
         this._btn.add_child(box);
@@ -285,12 +319,19 @@ export class Archeon {
         }
         this._entry = null;
         this._ctx = null;
+        this._asking = false;
+        this._refuse = null;
+        // a question that something else covered comes back
+        if (this._asks?.length)
+            this._later(400, () => !this._bubble && !this._ear && this._asks.length && this._showAsk());
         if (this._pet)
             this._pet.nag = 0;
         if (this._ear)
             this._hush();
         if (this._bubble && this._pet?.on?.cling)
             this._letGo();
+        if (this._bubble)
+            global.focus_manager.remove_group(this._bubble.wrap);
         this._bubble?.wrap.destroy();
         this._bubble = null;
         if (this._pet)
@@ -307,11 +348,19 @@ export class Archeon {
         this._bubble = b;
         // The bubble is text alone. The cross sits in the corner and shows when you are near; a shared layer makes it
         // work even while the bubble holds the keyboard.
-        b.wrap = new Clutter.Actor({reactive: false, opacity: 0});
+        b.wrap = new St.Widget({reactive: false, opacity: 0, style_class: this._style.high_contrast ? 'archeon-contrast' : ''});
+        // white is how people know him; the rest is for those who ask for it
+        const kind = this._s.get_string('bubble');
+        b.dark = kind === 'dark' || kind === 'system' && this._style.color_scheme === St.SystemColorScheme.PREFER_DARK;
+        if (b.dark)
+            b.wrap.add_style_class_name('archeon-dark');
+        b.accessible_role = Atk.Role.NOTIFICATION;
+        b.keys = [];
+        global.focus_manager.add_group(b.wrap);
         b.head = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, x_expand: true});
         const x = new St.Button({
             style_class: 'archeon-corner', can_focus: true, track_hover: true, opacity: 0, accessible_name: this._w.close,
-            child: new St.Icon({icon_name: 'window-close-symbolic', icon_size: 12}),
+            child: new St.Bin({style_class: 'archeon-corner-dot', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER, child: new St.Icon({icon_name: 'window-close-symbolic', icon_size: 12})}),
         });
         x.connect('clicked', () => {
             // closing a question about permission is a no, so that Archeon doesn't wait forever
@@ -334,6 +383,8 @@ export class Archeon {
         };
         b.connect('notify::hover', show);
         x.connect('notify::hover', show);
+        x.connect('key-focus-in', show);
+        x.connect('key-focus-out', show);
         b.add_child(b.head);
         b.wrap.add_child(b);
         b.wrap.add_child(x);
@@ -355,6 +406,9 @@ export class Archeon {
         t.set({line_wrap: true, line_wrap_mode: Pango.WrapMode.WORD_CHAR, ellipsize: Pango.EllipsizeMode.NONE});
         if (cls) {
             l.text = text;
+            // a command reads from the left in every language
+            if (cls === 'archeon-code')
+                [l, t].forEach(q => q.set_text_direction(Clutter.TextDirection.LTR));
             return l;
         }
         text = text.replace(/(\d) (?=(€|£|zł|%|\$|km|GB|MB|TB|h|min)(?![\p{L}]))/gu, '$1\u00a0');
@@ -364,7 +418,7 @@ export class Archeon {
         let shown = '', markup = '', at = 0;
         const add = (x, link) => {
             const e = GLib.markup_escape_text(x, -1);
-            markup += link ? `<span foreground="#1a5fb4" underline="single">${e}</span>` : e;
+            markup += link ? `<span foreground="${this._bubble?.dark ? '#8fc4ff' : '#1a5fb4'}" underline="single">${e}</span>` : e;
             shown += x;
         };
         for (const m of text.matchAll(/https?:\/\/[^\s<>"„”“]+[^\s<>"„”“.,;:!?)\]]/g)) {
@@ -425,6 +479,7 @@ export class Archeon {
         }
         const b = this._make(onX);
         // bare: words that began with strangers, so nothing in them becomes a link
+        b.accessible_name = text;
         b.head.add_child(this._label(text, bare ? 'archeon-bare' : null));
         if (note)
             b.head.add_child(this._label(note, 'archeon-note'));
@@ -444,6 +499,7 @@ export class Archeon {
                 const k = new St.Button({label: t, style_class: `archeon-button${yes ? ' yes' : ''}`, can_focus: true});
                 k.connect('clicked', f);
                 row.add_child(k);
+                b.keys.push(k);
             }
             b.add_child(row);
         }
@@ -454,7 +510,7 @@ export class Archeon {
         if (s) {
             const end = () => {
                 // stays while you look at it, write, or have something typed in
-                this._bt = this._later(s * 1000, () => b.hover || b.x_.hover || this._entry || b.entry?.get_text() ? end() : this._close());
+                this._bt = this._later(s * 1000, () => b.hover || b.x_.hover || this._grab || b.entry?.get_text() ? end() : this._close());
             };
             end();
         }
@@ -465,7 +521,7 @@ export class Archeon {
         const b = this._bubble, p = this._pet;
         if (!b || !p || !Main.layoutManager.primaryMonitor)
             return;
-        b.dots?.forEach((d, i) => (d.opacity = 70 + 185 * (.5 + .5 * Math.sin(p.T * 6 - i * .95))));
+        b.dots?.forEach((d, i) => (d.opacity = p.moves ? 70 + 185 * (.5 + .5 * Math.sin(p.T * 6 - i * .95)) : 200));
         const [, w] = b.get_preferred_width(-1), [, h] = b.get_preferred_height(w), a = p.bounds(), r = p.r;
         if (p.isDocked) {
             // some extensions move the panel to the bottom
@@ -491,8 +547,9 @@ export class Archeon {
 
     // The cross sticks out of the corner by the same amount up and right
     _corner(b, w) {
-        const [, s] = b.x_.get_preferred_width(-1), out = 7;
-        b.x_.set_position(Math.round(b.x + w - s + out), Math.round(b.y - out));
+        // the button is larger than the round thing one sees in it
+        const [, s] = b.x_.get_preferred_width(-1), out = 12, left = b.get_text_direction() === Clutter.TextDirection.RTL;
+        b.x_.set_position(Math.round(left ? b.x - out : b.x + w - s + out), Math.round(b.y - out));
     }
 
     // The field: the Pi icon on the left, sending on the right. It takes the keyboard only once clicked.
@@ -502,7 +559,8 @@ export class Archeon {
             const k = new St.Button({style_class: cls, can_focus: true, accessible_name: name, y_align: Clutter.ActorAlign.CENTER, track_hover: true, child: new St.Icon({...gicon, icon_size: size})});
             k.connect('clicked', f);
             // the field itself says what an icon does
-            k.connect('notify::hover', () => (e.hint_text = k.hover ? name : hint));
+            const tell = () => (e.hint_text = k.hover || k.has_key_focus() ? name : hint);
+            ['notify::hover', 'key-focus-in', 'key-focus-out'].forEach(s => k.connect(s, tell));
             row.add_child(k);
             return k;
         };
@@ -510,12 +568,14 @@ export class Archeon {
             this._open(url);
             this._close();
         });
-        const e = new St.Entry({style_class: 'archeon-entry', hint_text: hint, can_focus: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        const e = new St.Entry({style_class: 'archeon-entry', hint_text: hint, accessible_name: this._w.mWrite, can_focus: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         row.add_child(e);
         const send = () => {
             const text = e.get_text().trim();
-            if (text)
+            if (text) {
+                this._typedAt = Date.now();
                 this._send({text});
+            }
         };
         const quiet = this._quiet && this._pet.isDocked ? icon({icon_name: 'emblem-system-symbolic'}, 14, this._w.mPrefs, 'archeon-mic', () => {
             this._close();
@@ -544,18 +604,25 @@ export class Archeon {
         b.entry = e;
     }
 
+    // Gives the keyboard to the bubble: to its field, or else to its last button, which is always the harmless one
     _focus() {
-        const b = this._bubble;
-        if (!b?.entry || this._entry)
+        const b = this._bubble, first = b?.entry ?? b?.keys.at(-1);
+        if (!first || this._grab)
             return;
-        this._entry = b.entry;
+        this._entry = b.entry ?? null;
         this._pet.wide = .7;
+        // only a reactive actor hears keys
+        b.wrap.reactive = true;
         this._grab = Main.pushModal(b.wrap, {actionMode: Shell.ActionMode.POPUP});
-        b.entry.grab_key_focus();
-        b.entry.get_parent().add_style_pseudo_class('focus');
-        b.wrap.connect('captured-event', (_a, ev) => {
+        first.grab_key_focus();
+        b.entry?.get_parent().add_style_pseudo_class('focus');
+        if (b.hears)
+            return;
+        b.hears = b.wrap.connect('captured-event', (_a, ev) => {
+            if (!this._grab)
+                return Clutter.EVENT_PROPAGATE;
             if (ev.type() === Clutter.EventType.KEY_PRESS && ev.get_key_symbol() === Clutter.KEY_Escape) {
-                this._close();
+                this._leave();
                 return Clutter.EVENT_STOP;
             }
             if (ev.type() === Clutter.EventType.BUTTON_PRESS) {
@@ -564,12 +631,29 @@ export class Archeon {
                     return x >= qx && y >= qy && x <= qx + q.width && y <= qy + q.height;
                 };
                 if (!inside(b) && !inside(b.x_)) {
-                    this._close();
+                    this._leave();
                     return Clutter.EVENT_STOP;
                 }
             }
             return Clutter.EVENT_PROPAGATE;
         });
+    }
+
+    // Escape, or a click elsewhere. A question and a reminder only give the keyboard back: leaving is no answer
+    _leave() {
+        if (!this._asking && !this._ringing) {
+            this._close();
+            return;
+        }
+        Main.popModal(this._grab);
+        this._grab = null;
+        this._bubble.wrap.reactive = false;
+    }
+
+    // Somebody who just typed has the hands on the keyboard, and expects the answer's buttons there too
+    _follow() {
+        if (Date.now() - (this._typedAt ?? 0) < 20_000)
+            this._focus();
     }
 
     // Clean slate: the next message starts a new talk. An attached file stays.
@@ -579,9 +663,12 @@ export class Archeon {
             await this._brain.fresh();
         } catch (x) {
             console.log(`archeon: ${x.message}`);
-            this._say(this._w.lost, {sec: 5});
+            if (this._pet)
+                this._say(this._w.lost, {sec: 5});
             return;
         }
+        if (!this._pet)
+            return;
         this._close();
         this._lastUrl = undefined;
         this._write(pick(this._w.fresh));
@@ -594,8 +681,22 @@ export class Archeon {
     }
 
     _write(text = null) {
-        // An open answer has a field already: you go on writing in it
-        if (this._bubble?.entry) {
+        // Somebody waits for a yes or no: that comes first, and by the keyboard it starts on the no
+        if (this._asks.length) {
+            if (!this._asking)
+                this._showAsk(true);
+            this._focus();
+            return;
+        }
+        // An open answer has a field already: you go on writing in it. A bubble with buttons alone gets one
+        const open = this._bubble;
+        if (open?.keys.length && !open.entry && !this._ringing) {
+            this._drop(this._bt);
+            this._bt = 0;
+            this._composer(open, this._w.write, this._lastUrl);
+            this._place();
+        }
+        if (open?.entry || this._ringing) {
             this._focus();
             return;
         }
@@ -661,6 +762,8 @@ export class Archeon {
                 this._greet(now - was);
                 return;
             }
+            if (this._hintAt && now > this._hintAt && this._hint())
+                return;
             const h = new Date().getHours(), night = new Date(now - 6 * 3_600_000).toDateString();
             if (h < 5 && this._night !== night && this._s.get_boolean('moods') && this._free() && !this._pet.isDocked) {
                 this._night = night;
@@ -668,6 +771,28 @@ export class Archeon {
                 this._later(1500, () => this._free() && this._say(pick(this._w.late), {sec: 6}));
             }
         });
+    }
+
+    // Once ever: something to try, for somebody who doesn't know what to say. True when he spoke
+    _hint() {
+        this._dnd ??= new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
+        if (!this._free() || this._pet.isDocked || !this._s.get_boolean('proactive') || !this._dnd.get_boolean('show-banners'))
+            return false;
+        this._hintAt = 0;
+        const known = talked(), h = this._w.hint;
+        this._tried();
+        if (known)
+            return false;
+        const dark = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'}).get_string('color-scheme') === 'prefer-dark', first = dark ? h.light : h.dark;
+        this._pet.hello();
+        this._say(h.text, {sec: 40, acts: [[first, () => this._send({text: first}), true], [this._w.mHelp, () => this._help()], [h.no, () => this._close()]]});
+        return true;
+    }
+
+    _tried() {
+        this._hintAt = 0;
+        if (!this._s.get_boolean('tried'))
+            this._s.set_boolean('tried', true);
     }
 
     // ---- reminders: he stomps until you click
@@ -719,7 +844,8 @@ export class Archeon {
         const look = () => {
             this._ct = 0;
             const q = this._sel;
-            if (!q || Date.now() - q.at > 180_000)
+            const age = q ? Date.now() - q.at : Infinity;
+            if (age > 60_000)
                 return;
             const [x, y, mods] = global.get_pointer(), press = !!(mods & Clutter.ModifierType.BUTTON1_MASK), p = this._pet, b = this._bubble;
             if (press && !down) {
@@ -734,7 +860,8 @@ export class Archeon {
                 this._later(350, () => this._sel && this._sel.at < since && this._unselect());
             }
             down = press;
-            this._ct = this._later(30, look);
+            // closely at first, when a selection is most often dropped again
+            this._ct = this._later(age < 20_000 ? 50 : 250, look);
         };
         look();
     }
@@ -769,7 +896,7 @@ export class Archeon {
         const row = new St.BoxLayout({style_class: 'archeon-chip'});
         const t = ctx.files ? ctx.files.map(f => GLib.path_get_basename(f)).join(', ') : ctx.selection.replace(/\s+/g, ' '), cut = t.length > 44 ? `${t.slice(0, 43)}…` : t;
         const l = new St.Label({text: ctx.files ? cut : this._w.quote(cut), y_align: Clutter.ActorAlign.CENTER, x_expand: true});
-        const x = new St.Button({style_class: 'archeon-close', accessible_name: this._w.detach, child: new St.Icon({icon_name: 'window-close-symbolic', icon_size: 12})});
+        const x = new St.Button({style_class: 'archeon-close', can_focus: true, accessible_name: this._w.detach, child: new St.Icon({icon_name: 'window-close-symbolic', icon_size: 12})});
         x.connect('clicked', () => {
             this._ctx = null;
             row.destroy();
@@ -937,7 +1064,7 @@ export class Archeon {
             if (type)
                 this._listen(false, true);
             else
-                this._entry ? this._close() : this._write();
+                this._grab ? this._leave() : this._write();
         } else {
             this._ear?.finish();
         }
@@ -954,10 +1081,18 @@ export class Archeon {
     // hold: records while you hold the shortcut; otherwise until "Done" is clicked
     // type: dictation at the cursor
     _listen(hold, type = false) {
+        if (!type && this._asks.length) {
+            this._write();
+            return;
+        }
         const w = this._w, p = this._pet, kept = this._ctx, sel = type ? Promise.resolve(null) : kept ? Promise.resolve(kept) : this._picked();
         this._quiet = p.isDocked;
         if (!canHear()) {
-            this._say(w.noVoice, {own: true, sec: 8});
+            const line = `${COMMAND} voice`;
+            this._say(w.noVoice, {own: true, sec: 30, code: line, acts: [[w.copy, () => {
+                St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, line);
+                this._close();
+            }, true]]});
             return;
         }
         const mic = this._mic();
@@ -1202,6 +1337,7 @@ export class Archeon {
     // ---- talking with Pi
     async _send(what) {
         // "quieter", "dark mode", "show terminal": at once, without Pi
+        this._tried();
         const now = what.text && !what.window && !what.files && !this._ctx?.files && !this._ctx?.news ? this._desk.quick(what.text) : null;
         if (now) {
             this._close();
@@ -1261,6 +1397,7 @@ export class Archeon {
                 }, true],
                 [w.no, () => this._close()],
             ]});
+        this._follow();
     }
 
     _guide() {
@@ -1268,8 +1405,35 @@ export class Archeon {
         this._close();
     }
 
+    // Without a model he can't think. Only the person can sign in to one, and Pi's page may not know their browser yet, so
+    // it is opened by a link that signs in here, on this computer, once.
+    _noModel(text) {
+        this._say(text, {own: true, sec: 0, acts: [[this._w.signIn, () => this._signIn(), true], [this._w.later, () => this._close()]]});
+        this._follow();
+    }
+
+    _signIn() {
+        this._close();
+        try {
+            const p = Gio.Subprocess.new([piRoam(), 'login', '--link'], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+            p.communicate_utf8_async(null, null, (_p, r) => {
+                let link;
+                try {
+                    link = /https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])[:/]\S+/.exec(p.communicate_utf8_finish(r)[1])?.[0];
+                } catch {}
+                this._open(link);
+            });
+        } catch (e) {
+            console.log(`archeon: ${e.message}`);
+            this._open();
+        }
+    }
+
     // The first time ever: who he is, and what he still lacks
-    _welcome() {
+    async _welcome() {
+        const thinks = !this._brain.online || await this._brain.thinks();
+        if (!this._pet)
+            return;
         if (!this._free()) {
             this._later(3000, () => this._welcome());
             return;
@@ -1277,7 +1441,9 @@ export class Archeon {
         const w = this._w, k = this._s.get_strv('talk')[0];
         this._pet.hello();
         this._s.set_boolean('welcomed', true);
-        if (this._brain.online)
+        if (!thinks)
+            this._noModel(w.welcomeNoModel);
+        else if (this._brain.online)
             this._say(w.welcome(k ? this._keyName(k) : ''), {sec: 0, acts: [[w.mHelp, () => this._help(), true], [w.ok, () => this._close()]]});
         else if (piRoam() && readToken())
             this._say(w.welcome(k ? this._keyName(k) : ''), {sec: 12});
@@ -1293,9 +1459,10 @@ export class Archeon {
     // What he can do, and with which connectors
     async _help() {
         const w = this._w, h = w.help, list = h.examples.map(x => `•  ${x}`).join('\n');
-        let there = null;
+        let there = null, thinks = true;
         try {
             there = (await this._brain.connectors()).connectors ?? [];
+            thinks = await this._brain.thinks();
         } catch {}
         if (!this._pet)
             return;
@@ -1304,6 +1471,10 @@ export class Archeon {
         this._quiet = this._pet.isDocked;
         if (!there) {
             this._say(h.noPi, {own: true, sec: 0, acts: [[w.howTo, () => this._guide(), true], [w.ok, () => this._close()]]});
+            return;
+        }
+        if (!thinks) {
+            this._noModel(h.noModel);
             return;
         }
         const on = there.filter(c => c.status === 'connected').map(c => c.name), some = on.length > 6 ? [...on.slice(0, 6), '…'] : on;
@@ -1408,6 +1579,10 @@ export class Archeon {
             this._lastUrl = e.url;
             const from = this._from;
             this._from = null;
+            if (e.problem === 'model') {
+                this._noModel(e.text);
+                return;
+            }
             if (e.copy)
                 St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, e.copy);
             const copied = e.copy && from ? [[this._w.paste, () => this._paste(from), true]] : [];
@@ -1428,11 +1603,15 @@ export class Archeon {
                 this._asks.push(e);
             this._showAsk();
         } else if (e.type === 'settled') {
-            const had = this._asks.length;
+            // answered here, or in Pi: then the bubble that still shows it goes, and the next question comes up
+            const shown = this._asking && this._asked === e.request;
             this._asks = this._asks.filter(a => a.request !== e.request);
-            if (had && !this._asks.length && this._asking) {
+            if (shown) {
                 this._asking = false;
                 this._close();
+                // he goes on with whatever was said; the end of it comes as an event of its own
+                p.mood = 'work';
+                this._showAsk();
             }
         }
     }
@@ -1459,7 +1638,9 @@ export class Archeon {
                 await this._brain.answer(e.request, allow, more);
             } catch (x) {
                 console.log(`archeon: ${x.message}`);
-                this._say(this._w.lost, {acts: [[this._w.inPi, () => this._open(e.url), true]]});
+                // 404: somebody was faster, in Pi
+                if (x.status !== 404)
+                    this._say(this._w.lost, {acts: [[this._w.inPi, () => this._open(e.url), true]]});
             }
             if (this._asks.length)
                 this._showAsk();
@@ -1475,6 +1656,7 @@ export class Archeon {
             acts: long ? [[w.whole, () => this._open(e.url), true], [w.no, reply(false)]] : e.kind === 'send' ? [[w.sendIt, reply(true), true], [w.dontSend, reply(false)]] : [[w.allow, reply(true), true], ...wide, [w.no, reply(false)]],
         });
         this._asking = true;
+        this._asked = e.request;
         this._refuse = reply(false);
     }
 
@@ -1491,7 +1673,9 @@ export class Archeon {
         p.mood = 'look';
         p.wide = 1;
         this._say(pick(this._w.look), {sec: 2});
-        const what = {text: '', window: {title: win.get_title() ?? '', app: win.get_wm_class() ?? '', folders: this._folders(win.get_pid())}};
+        const what = {text: '', window: {title: win.get_title() ?? '', app: win.get_wm_class() ?? '', folders: await this._folders(win.get_pid())}};
+        if (!this._pet)
+            return;
         try {
             what.window.image = await this._shoot(win);
         } catch (e) {
@@ -1512,25 +1696,33 @@ export class Archeon {
     }
 
     // Folders the programs of this window work in (e.g. shells in a terminal)
-    _folders(pid) {
-        const seen = new Set(), out = new Set(), read = f => {
+    async _folders(pid) {
+        const seen = new Set(), out = new Set(), file = (q, f) => Gio.File.new_for_path(`/proc/${q}/${f}`);
+        const cwd = q => new Promise(ok => file(q, 'cwd').query_info_async('standard::symlink-target', Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, GLib.PRIORITY_DEFAULT, null, (f, r) => {
             try {
-                return new TextDecoder().decode(GLib.file_get_contents(f)[1]);
+                ok(f.query_info_finish(r).get_symlink_target());
             } catch {
-                return '';
+                ok(null);
             }
-        };
-        const walk = (q, d) => {
+        }));
+        const children = q => new Promise(ok => file(q, `task/${q}/children`).load_contents_async(null, (f, r) => {
+            try {
+                ok(new TextDecoder().decode(f.load_contents_finish(r)[1]).trim().split(/\s+/).map(Number));
+            } catch {
+                ok([]);
+            }
+        }));
+        const walk = async (q, d) => {
             if (!q || seen.has(q) || seen.size > 60 || d > 4)
                 return;
             seen.add(q);
-            try {
-                out.add(GLib.file_read_link(`/proc/${q}/cwd`));
-            } catch {}
-            for (const c of read(`/proc/${q}/task/${q}/children`).trim().split(/\s+/))
-                walk(+c, d + 1);
+            const at = await cwd(q);
+            if (at)
+                out.add(at);
+            for (const c of await children(q))
+                await walk(c, d + 1);
         };
-        walk(pid, 0);
+        await walk(pid, 0);
         return [...out].slice(0, 6);
     }
 }

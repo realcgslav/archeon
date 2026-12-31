@@ -9,7 +9,7 @@ N=${ARCHEON_TEST:-main}; [[ $N =~ ^[A-Za-z0-9_-]+$ ]] || { echo "ARCHEON_TEST: l
 HERE=$(dirname "$(readlink -f "$0")"); REPO=$(dirname "$HERE")
 T=$(readlink -m "${XDG_CACHE_HOME:-$HOME/.cache}")/archeon/test-$N
 U=archeon@realcgslav.github.io
-E=(env -i HOME="$T" PATH=/usr/bin LANG="${ARCHEON_LOCALE:-en_US.UTF-8}" GSETTINGS_BACKEND=keyfile XDG_DATA_HOME="$T/data" XDG_CONFIG_HOME="$T/config" XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/state" XDG_RUNTIME_DIR="$T/run" XDG_CURRENT_DESKTOP=GNOME DBUS_SYSTEM_BUS_ADDRESS="unix:path=$T/run/system" WAYLAND_DISPLAY="archeon-test-$N")
+E=(env -i HOME="$T" PATH=/usr/bin LANG="${ARCHEON_LOCALE:-en_US.UTF-8}" GSETTINGS_BACKEND=keyfile XDG_DATA_HOME="$T/data" XDG_CONFIG_HOME="$T/config" XDG_CACHE_HOME="$T/cache" XDG_STATE_HOME="$T/state" XDG_RUNTIME_DIR="$T/run" XDG_CURRENT_DESKTOP=GNOME DBUS_SYSTEM_BUS_ADDRESS="unix:path=$T/run/system" WAYLAND_DISPLAY="archeon-test-$N" ${ARCHEON_DEV:+ARCHEON_DEV=1})
 bridge() { curl -s -H "Authorization: Bearer $(cat "$T/config/archeon/token")" --data-binary "$2" "http://127.0.0.1:$(cat "$T/port")/$1"; echo; }
 # Everything started here carries this HOME, and nothing else on the machine does: no name patterns, no strangers killed.
 # Chromium and Electron overwrite their environment, so children of ours count too.
@@ -32,7 +32,7 @@ start)
   glib-compile-schemas --strict --targetdir="$X/schemas" "$REPO/gnome/schemas" || exit 1
   cp "$HERE"/tester/* "$T/data/gnome-shell/extensions/tester@test/"
   # ARCHEON_SETTINGS: lines for his own settings, e.g. "lang='pl'"; ARCHEON_FIRST=yes: he hasn't introduced himself yet
-  printf "[org/gnome/shell]\nenabled-extensions=['tester@test', '%s']\nwelcome-dialog-last-shown-version='99'\n\n[org/gnome/desktop/interface]\nenable-hot-corners=false\n\n[org/gnome/shell/extensions/archeon]\nwelcomed=%s\n%s\n" "$U" "$([ "$ARCHEON_FIRST" = yes ] && echo false || echo true)" "$ARCHEON_SETTINGS" > "$T/config/glib-2.0/settings/keyfile"
+  printf "[org/gnome/shell]\nenabled-extensions=['tester@test', '%s']\nwelcome-dialog-last-shown-version='99'\n\n[org/gnome/desktop/interface]\nenable-hot-corners=false\n\n[org/gnome/shell/extensions/archeon]\nwelcomed=%s\ntried=true\n%s\n" "$U" "$([ "$ARCHEON_FIRST" = yes ] && echo false || echo true)" "$ARCHEON_SETTINGS" > "$T/config/glib-2.0/settings/keyfile"
   if [ "$ARCHEON_MOCK" != no ]; then
     head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$T/config/archeon/token"; chmod 600 "$T/config/archeon/token"
     (setsid "${E[@]}" python3 "$HERE/mock-bridge" --port "${ARCHEON_PORT:-0}" --token-file "$T/config/archeon/token" --port-file "$T/port" > "$T/mock.log" 2>&1 &)
