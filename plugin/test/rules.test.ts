@@ -298,7 +298,7 @@ it("shows a new event in words and asks before adding or removing one", () => {
 	assert.equal(bash("archeon calendar remove a/b"), "serious");
 	const both = asked(decide("bash", { command: `${add} && archeon desk sleep` }, { home }));
 	assert.match(both.why, /calendar\? Put the computer/);
-	assert.match(both.what, /add 'Trip.*desk sleep/);
+	assert.match(both.what, /add 'Pottery.*desk sleep/);
 });
 
 it("moves windows and switches at once, but asks before closing, sleeping or going offline", () => {
