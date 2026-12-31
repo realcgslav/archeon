@@ -8,7 +8,7 @@
 
 <sub>Real creature, real windows, real speed. His lines are scripted, and in the film the connectors and helpers are staged too.</sub>
 
-**[▶ Watch the film](https://github.com/realcgslav/archeon/releases/latest/download/archeon.mp4)** · **[Play with him in your browser](https://realcgslav.github.io/archeon/)** · **[Install](#install)**
+**[▶ Watch the film](https://realcgslav.github.io/archeon/#film)** · **[Play with him in your browser](https://realcgslav.github.io/archeon/)** · **[Install](#install)**
 
 </div>
 

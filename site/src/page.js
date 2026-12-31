@@ -359,9 +359,11 @@ const dim = () => document.documentElement.classList.toggle('down', scrollY > in
 addEventListener('scroll', dim, {passive: true});
 dim();
 
-// The film comes from the release on GitHub, and only when somebody wants it
+// The film loads only when somebody wants it
 $('#play-film').onclick = e => {
     if (e.ctrlKey || e.metaKey || e.shiftKey)
+        return;
+    if (!e.currentTarget.getAttribute('href').endsWith('film.mp4'))
         return;
     e.preventDefault();
     const v = Object.assign(document.createElement('video'), {src: e.currentTarget.href, controls: true, autoplay: true, playsInline: true, poster: 'media/film.webp'});

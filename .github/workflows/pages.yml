@@ -23,6 +23,9 @@ jobs:
         with:
           node-version: 26
       - run: node site/test
+      - run: gh release download -R "$GITHUB_REPOSITORY" -p archeon-page.mp4 -O site/film.mp4
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: node site/build
       - uses: actions/upload-pages-artifact@v3
         with:
