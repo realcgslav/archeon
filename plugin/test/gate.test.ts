@@ -280,7 +280,7 @@ it("places a message once, though it is sent again after its answer was lost", a
 it("names the event it would remove, or says that it can't", async () => {
 	const program = `#!/bin/sh
 case "$*" in
-"calendar show cal/one") echo '{"title":"Pottery\\ncourse","from":"2027-03-12 18:00","to":"2027-03-12 20:00","calendar":"Family","repeats":true}' ;;
+"calendar show cal/one") printf '%s\\n' '{"title":"Pottery\\ncourse","from":"2027-03-12 18:00","to":"2027-03-12 20:00","calendar":"Family","repeats":true}' ;;
 "calendar show"*) echo "There is no such id." >&2; exit 1 ;;
 *) echo "$*" >> ${folder}/calls ;;
 esac
