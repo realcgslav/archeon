@@ -292,7 +292,7 @@ it("shows a new event in words and asks before adding or removing one", () => {
 			},
 		);
 	}
-	assert.match(asked(decide("bash", { command: add }, { home, lang: "pl" })).what, /czwartek, 31 grudnia 2026/);
+	assert.match(asked(decide("bash", { command: add }, { home, lang: "pl" })).what, /piątek, 12 marca 2027/);
 	assert.match(asked(decide("bash", { command: `${add} --odd x` }, { home })).what, /--odd x/);
 	assert.equal(bash(`${add}; rm -rf ~/x`), "home");
 	assert.equal(bash("archeon calendar remove a/b"), "serious");
