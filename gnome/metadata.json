@@ -1,0 +1,10 @@
+{
+  "uuid": "archeon@realcgslav.github.io",
+  "name": "Archeon",
+  "description": "A fluffy, sarcastic creature that lives on your desktop and helps through Pi Roam.",
+  "url": "https://github.com/realcgslav/archeon",
+  "shell-version": ["51"],
+  "settings-schema": "org.gnome.shell.extensions.archeon",
+  "session-modes": ["user"],
+  "version": 1
+}

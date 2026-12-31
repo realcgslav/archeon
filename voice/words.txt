@@ -1,0 +1,36 @@
+# Words Archeon should recognise in speech: names and foreign words, one per line.
+# Your own copy is ~/.local/share/archeon/voice/words.txt; a change counts from the next recording.
+# Don't add ordinary words of your language: they would start turning up where nobody said them.
+Archeon
+Pi Roam
+GNOME
+Wayland
+Linux
+Arch Linux
+Fedora
+Ubuntu
+Debian
+Flatpak
+Firefox
+Nautilus
+GitHub
+GitLab
+Docker
+Kubernetes
+Rust
+Python
+TypeScript
+JavaScript
+Claude
+ChatGPT
+Gemini
+Spotify
+YouTube
+Slack
+Notion
+Linear
+Home Assistant
+API
+MCP
+Wi-Fi
+Bluetooth

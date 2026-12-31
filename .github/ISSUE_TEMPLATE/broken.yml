@@ -1,0 +1,30 @@
+name: It doesn't work on my machine
+description: Something is broken, ugly or missing
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: A screenshot or a short video of him misbehaving helps a lot. Check it for private things first.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `archeon doctor`
+      description: Read it before you paste it. No tokens, mail or names, please.
+      render: text
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      placeholder: Fedora 45, GNOME 51.2, two monitors at 150 %, NVIDIA
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Errors in the log
+      description: "`journalctl --user -b | grep -i archeon | tail -40`, if there are any"
+      render: text

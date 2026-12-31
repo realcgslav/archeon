@@ -1,0 +1,44 @@
+#!/bin/bash
+# One command for all of Archeon's tools: archeon desk windows, archeon remind in 20m 'tea'...
+# They are taken from the checkout this file really lies in, also when it is called through a link in ~/.local/bin.
+here=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
+verb=$1
+[ $# -gt 0 ] && shift
+# archeon help desk = archeon desk --help
+[ "$verb" = help ] && [ $# -gt 0 ] && verb=$1 && set -- --help
+case $verb in
+desk | calendar | remind | memory | talks | music | open | app | mail | watcher | connector | watch | doctor)
+  [ -x "$here/tools/$verb" ] || { echo "archeon: $here/tools/$verb is missing, so this checkout isn't whole." >&2; exit 1; }
+  exec "$here/tools/$verb" "$@" ;;
+voice) exec "$here/voice/build.sh" "$@" ;;
+version | --version)
+  number=$(sed -n 's/^[[:space:]]*"version": "\([^"]*\)".*/\1/p' "$here/plugin/plugin.json" 2> /dev/null | head -n 1)
+  commit=$(git -C "$here" rev-parse --short HEAD 2> /dev/null)
+  echo "Archeon ${number:-?}${commit:+ ($commit)}" ;;
+'' | help | -h | --help)
+  cat << 'END'
+Archeon's tools. Every one explains itself: archeon help desk
+
+  desk       windows and system switches: archeon desk beside browser terminal
+  app        works inside other programs' windows: archeon app list
+  open       opens an app: archeon open files
+  music      what plays, play, pause, next, back
+  calendar   what is on, adds and removes events: archeon calendar 7
+  remind     reminders and timers: archeon remind in 20m 'tea'
+  mail       mail from your GNOME Online Accounts: archeon mail setup
+  memory     what he remembers about you: archeon memory start
+  talks      earlier conversations: archeon talks day yesterday
+
+  connector  connectors he wrote himself
+  watcher    news from connectors, mail first
+  watch      what he keeps an eye on here; the desktop runs it
+
+  voice      builds his ears: archeon voice --languages en,pl
+  doctor     checks every part and says how to fix it
+  version
+END
+  ;;
+*)
+  echo "archeon: there is no “$verb”. archeon help lists what there is." >&2
+  exit 2 ;;
+esac

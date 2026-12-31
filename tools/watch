@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Archeon's watch: looks at the calendar, battery, disk, services and long commands on this computer and prints what is worth saying.
+
+One JSON line per event. It changes nothing and sends nothing anywhere. Meetings, the battery and finished tasks come at once,
+the rest at most every 15 minutes and eight times a day. Arguments: the sources, of: calendar battery disk services tasks
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from common import STATE
+
+FILE = STATE / "watch.json"
+SOURCES = {"calendar", "battery", "disk", "services", "tasks"}
+ON = set(sys.argv[1:]) or SOURCES
+if ON - SOURCES:
+    sys.exit(__doc__)
+PARENT = os.getppid()
+FAST = float(os.environ.get("ARCHEON_FAST", 1))  # tests: a smaller number shortens the thresholds
+GAP, DAILY = 900 * FAST, 8
+LONG = 120 * FAST
+SHELLS = {"bash", "zsh", "fish", "nu"}
+WORK = {"cargo", "rustc", "make", "ninja", "cmake", "meson", "npm", "npx", "pnpm", "yarn", "bun", "gradle", "gradlew", "java", "mvn", "go", "pytest", "tox", "pip", "uv", "pacman", "yay", "makepkg", "docker",
+        "podman", "ffmpeg", "rsync", "curl", "wget", "git", "tar", "zstd", "7z", "unzip", "cp", "dd", "python", "python3", "node", "flutter", "dart", "adb", "sudo", "nix", "flatpak", "borg", "restic"}
+# what runs until somebody stops it, or asks the user
+SERVES = re.compile(r"\b(dev|serve|server|start|watch|preview|run dev|http\.server|repl|logcat|logs?|shell|attach|exec|jupyter|flask|uvicorn)\b", re.I)
+
+
+def load():
+    try:
+        return json.loads(FILE.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+state = load()
+
+
+def keep():
+    STATE.mkdir(parents=True, exist_ok=True)
+    FILE.write_text(json.dumps(state))
+
+
+def tell(kind, urgent=False, **more):
+    day, now = time.strftime("%Y-%m-%d"), time.time()
+    if state.get("day") != day:
+        state.update(day=day, count=0)
+    if not urgent:
+        if now - state.get("last", 0) < GAP or state["count"] >= DAILY:
+            return False
+        state.update(last=now, count=state["count"] + 1)
+    keep()
+    print(json.dumps({"kind": kind, **more}, ensure_ascii=False), flush=True)
+    return True
+
+
+def once(key, days=1):
+    """Whether this wasn't said in the last days yet; only `said` remembers it."""
+    return time.time() - state.setdefault("told", {}).get(key, 0) > days * 86400 - 3600
+
+
+def said(key):
+    state["told"] = {k: t for k, t in state.setdefault("told", {}).items() if time.time() - t < 30 * 86400}
+    state["told"][key] = time.time()
+    keep()
+
+
+def calendar():
+    """Events with a time in the next 24 hours. In a process of its own, because the calendar's libraries are heavy."""
+    code = r'''
+import gi, json, time
+gi.require_version("EDataServer", "1.2"); gi.require_version("ECal", "2.0")
+from gi.repository import ECal, EDataServer
+now = int(time.time()); out = []
+for s in EDataServer.SourceRegistry.new_sync(None).list_enabled(EDataServer.SOURCE_EXTENSION_CALENDAR):
+    try:
+        c = ECal.Client.connect_sync(s, ECal.ClientSourceType.EVENTS, 3, None)
+        def each(comp, first, last, *_):
+            if not first.is_date() and first.as_timet() > now and str(comp.get_status()).find("CANCELLED") < 0:
+                out.append([first.as_timet_with_zone(first.get_timezone()) if first.get_timezone() else first.as_timet(), comp.get_summary() or "", comp.get_location() or ""])
+            return True
+        c.generate_instances_sync(now, now + 86400, None, each)
+    except Exception: pass
+print(json.dumps(out))'''
+    try:
+        return json.loads(subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=40).stdout or "[]")
+    except (ValueError, subprocess.SubprocessError):
+        return []
+
+
+def meetings(events):
+    now = time.time()
+    for at, title, place in events:
+        key = f"meeting:{int(at)}:{title}"
+        if 0 < at - now <= 600 and once(key):
+            said(key)
+            link = re.search(r"https://\S*(meet\.google|zoom\.us|teams\.microsoft|teams\.live|webex|jit\.si|whereby)\S*", place)
+            tell("meeting", True, title=title[:120], at=int(at), place="" if link else place[:80], url=link[0] if link else "")
+
+
+def battery():
+    for bat in Path("/sys/class/power_supply").glob("BAT*"):
+        try:
+            level, status = int((bat / "capacity").read_text()), (bat / "status").read_text().strip()
+        except (OSError, ValueError):
+            continue
+        if status != "Discharging":
+            state["battery"] = 100
+        for step in (8, 20):
+            if status == "Discharging" and level <= step < state.get("battery", 100):
+                state["battery"] = step
+                tell("battery", True, level=level)
+                break
+
+
+def disk():
+    use = shutil.disk_usage(Path.home())
+    free = use.free / 1e9
+    if (free < 15 or use.free / use.total < 0.06) and once("disk", 2) and tell("disk", free=round(free)):
+        said("disk")
+
+
+def units():
+    for scope in ([], ["--user"]):
+        try:
+            text = subprocess.run(["systemctl", *scope, "--failed", "--no-legend", "--plain"], capture_output=True, text=True, timeout=10).stdout
+        except subprocess.SubprocessError:
+            continue
+        for line in text.splitlines():
+            unit = line.split()[0] if line.split() else ""
+            # app-….scope are ordinary apps that somebody closed by force
+            if not unit or unit.startswith("app-") or not once(f"service:{unit}", 7):
+                continue
+            if tell("service", unit=unit[:100], user=bool(scope)):
+                said(f"service:{unit}")
+            return
+
+
+running = {}
+
+
+def tasks():
+    """Commands started in a terminal that took long and have just finished."""
+    procs, tick = {}, os.sysconf("SC_CLK_TCK")
+    up = float(Path("/proc/uptime").read_text().split()[0])
+    me = os.getuid()
+    for entry in os.scandir("/proc"):
+        if not entry.name.isdigit():
+            continue
+        try:
+            raw = Path(entry.path, "stat").read_text()
+            name, rest = raw[raw.index("(") + 1 : raw.rindex(")")], raw[raw.rindex(")") + 2 :].split()
+            procs[int(entry.name)] = (name, int(rest[1]), int(rest[4]), int(rest[19]), entry.stat().st_uid)
+        except (OSError, ValueError):
+            continue
+    now = {}
+    for pid, (name, parent, tty, start, uid) in procs.items():
+        above = procs.get(parent)
+        if not tty or not above or above[0] not in SHELLS or above[4] != me or name in SHELLS:
+            continue
+        try:
+            words = Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").replace("\0", " ").split()
+        except OSError:
+            words = []
+        old = running.get((pid, start))
+        if old:
+            now[pid, start] = (old[0], up - start / tick, parent)
+            continue
+        base = os.path.basename(words[0]) if words else name
+        if base not in WORK or SERVES.search(" ".join(words[1:4])) or len(words) < 2 and base in {"python", "python3", "node", "java"}:
+            continue
+        # just the name and the subcommand: arguments may hold passwords
+        text = [base] + [w for w in words[1:4] if re.fullmatch(r"[a-z][a-z-]{1,14}", w)][: 2 if base == "sudo" else 1]
+        now[pid, start] = (" ".join(text), up - start / tick, parent)
+    for key, (what, took, parent) in running.items():
+        # the terminal is still open: it finished by itself, not along with the window
+        if key not in now and took >= LONG and parent in procs:
+            tell("task", True, what=what, minutes=max(1, round(took / 60)))
+    running.clear()
+    running.update(now)
+
+
+def main():
+    events, turn, step = [], 0, max(1, 10 * FAST)
+    while True:
+        if os.getppid() != PARENT:  # the desktop is gone
+            return
+        try:
+            if "calendar" in ON:
+                if turn % 30 == 0:
+                    events = calendar()
+                meetings(events)
+            if "tasks" in ON:
+                tasks()
+            if "battery" in ON and turn % 3 == 0:
+                battery()
+            if "disk" in ON and turn % 60 == 6:
+                disk()
+            if "services" in ON and turn % 60 == 12:
+                units()
+        except BrokenPipeError:
+            return
+        except Exception as error:  # noqa: BLE001
+            print(f"watch: {error!r}", file=sys.stderr, flush=True)
+        turn += 1
+        time.sleep(step)
+
+
+main()

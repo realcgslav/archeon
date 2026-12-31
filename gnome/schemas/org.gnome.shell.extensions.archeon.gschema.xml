@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+ <schema id="org.gnome.shell.extensions.archeon" path="/org/gnome/shell/extensions/archeon/">
+  <key name="talk" type="as"><default><![CDATA[['<Super>w']]]></default><summary>Write or speak to Archeon</summary></key>
+  <key name="dictate" type="as"><default><![CDATA[['<Super>d']]]></default><summary>Dictate at the cursor</summary></key>
+  <key name="size" type="i"><default>81</default><range min="60" max="260"/></key>
+  <key name="fur" type="i"><default>100</default><range min="0" max="100"/></key>
+  <key name="eye" type="i"><default>94</default><range min="70" max="135"/></key>
+  <key name="mean" type="i"><default>0</default><range min="0" max="100"/></key>
+  <key name="iris" type="s"><default>'ice'</default></key>
+  <key name="welcomed" type="b"><default>false</default><summary>He has introduced himself</summary></key>
+  <key name="prefs-page" type="s"><default>''</default><summary>The page the preferences open on</summary></key>
+  <key name="docked" type="b"><default>false</default></key>
+  <key name="lang" type="s"><default>'en'</default><summary>A language code, or auto for the one he is written to in</summary></key>
+  <key name="snark" type="i"><default>65</default><range min="0" max="100"/></key>
+  <key name="activity" type="i"><default>40</default><range min="0" max="100"/></key>
+  <key name="sleep-after" type="i"><default>90</default><range min="15" max="1800"/></key>
+  <key name="proactive" type="b"><default>true</default></key>
+  <key name="nudge-calendar" type="b"><default>true</default></key>
+  <key name="nudge-battery" type="b"><default>true</default></key>
+  <key name="nudge-disk" type="b"><default>true</default></key>
+  <key name="nudge-services" type="b"><default>true</default></key>
+  <key name="nudge-tasks" type="b"><default>true</default></key>
+  <key name="nudge-news" type="b"><default>true</default><summary>Speaks about mail and other news from connectors he watches</summary></key>
+  <key name="use-selection" type="b"><default>true</default></key>
+  <key name="music-dance" type="b"><default>true</default></key>
+  <key name="sounds" type="s"><choices><choice value="off"/><choice value="touch"/><choice value="all"/></choices><default>'touch'</default><summary>What is heard of him: nothing, what you do with him, or his own walks too</summary></key>
+  <key name="moods" type="b"><default>true</default></key>
+  <key name="mic-unmute" type="b"><default>false</default></key>
+  <key name="fullscreen-hide" type="b"><default>true</default></key>
+  <key name="see-windows" type="b"><default>true</default></key>
+  <key name="app-browsers" type="b"><default>false</default><summary>May press and type in browser windows</summary></key>
+  <key name="blind-apps" type="as"><default>['keepassxc', 'org.keepassxc.KeePassXC', 'bitwarden', '1password', 'org.gnome.World.Secrets', 'org.gnome.seahorse.Application']</default></key>
+  <key name="chat-model" type="s"><default>''</default><summary>provider/model in Pi Roam for talking; empty: automatic</summary></key>
+  <key name="fix-model" type="s"><default>''</default><summary>provider/model in Pi Roam for windows and files; empty: automatic</summary></key>
+ </schema>
+</schemalist>

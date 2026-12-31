@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Controls whatever plays music (any player that speaks MPRIS: Spotify, Rhythmbox, VLC, a browser...).
+
+now | play [spotify:playlist:... or a Spotify link] | pause | next | back"""
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from gi.repository import Gio, GLib
+
+from common import needs_session
+
+MPRIS, PATH = "org.mpris.MediaPlayer2", "/org/mpris/MediaPlayer2"
+VERBS = {"play": "Play", "pause": "Pause", "next": "Next", "back": "Previous"}
+bus = None
+
+
+def call(dest, path, iface, method, args=None):
+    return bus.call_sync(dest, path, iface, method, args, None, 0, 5000, None).unpack()
+
+
+def get(name, prop, iface=MPRIS + ".Player"):
+    try:
+        return call(name, PATH, "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", (iface, prop)))[0]
+    except GLib.Error:
+        return None
+
+
+def players():
+    """The one that plays first, then a paused one; among equals Spotify, whose links we can open."""
+    names = [n for n in call("org.freedesktop.DBus", "/", "org.freedesktop.DBus", "ListNames")[0] if n.startswith(MPRIS + ".") and not n.endswith(".playerctld")]
+    order = {"Playing": 0, "Paused": 1}
+    return sorted(names, key=lambda n: (order.get(get(n, "PlaybackStatus"), 2), "spotify" not in n.lower(), n))
+
+
+def spotify():
+    return next((n for n in players() if "spotify" in n.lower()), None)
+
+
+def start():
+    opened = subprocess.run([Path(__file__).resolve().with_name("open"), "spotify"], capture_output=True, text=True)
+    if opened.returncode:
+        return None
+    for _ in range(40):
+        time.sleep(0.5)
+        if name := spotify():
+            time.sleep(2)
+            return name
+    sys.exit("Spotify didn't start in time.")
+
+
+def now(name):
+    meta = get(name, "Metadata") or {}
+    artist = meta.get("xesam:artist") or []
+    who = artist if isinstance(artist, str) else ", ".join(artist)
+    title = " – ".join(x for x in (who, meta.get("xesam:title") or "") if x) or "nothing named"
+    album = f" ({meta['xesam:album']})" if meta.get("xesam:album") else ""
+    return f"{get(name, 'PlaybackStatus') or 'Unknown'}: {title}{album} [{get(name, 'Identity', MPRIS) or name.removeprefix(MPRIS + '.')}]"
+
+
+def link(text):
+    """A Spotify address as its URI, or None."""
+    web = re.fullmatch(r"https://open\.spotify\.com/(?:intl-\w+/)?(playlist|track|album|artist)/(\w+)(?:\?.*)?", text)
+    uri = f"spotify:{web[1]}:{web[2]}" if web else text
+    return uri if re.fullmatch(r"spotify:(playlist|track|album|artist):\w+", uri) else None
+
+
+def main():
+    global bus
+    verb, *rest = sys.argv[1:] or ["now"]
+    if verb not in ("now", *VERBS) or len(rest) > (verb == "play"):
+        sys.exit(__doc__)
+    uri = link(rest[0]) if rest else ""
+    if uri is None:
+        sys.exit("Give spotify:playlist:… or a link to Spotify.")
+    needs_session("music")
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    name = spotify() if uri else next(iter(players()), None)
+    if not name:
+        if verb != "play":
+            sys.exit("No music player is open.")
+        name = start()
+        if not name:
+            sys.exit("Spotify isn't installed, and it is needed for this link." if uri else "No music player is open. Open one first: archeon open NAME.")
+    try:
+        if uri:
+            before = (get(name, "Metadata") or {}).get("mpris:trackid")
+            call(name, PATH, MPRIS + ".Player", "OpenUri", GLib.Variant("(s)", (uri,)))
+            for _ in range(12):
+                time.sleep(0.5)
+                if get(name, "PlaybackStatus") == "Playing" and (get(name, "Metadata") or {}).get("mpris:trackid") != before:
+                    break
+        elif verb != "now":
+            call(name, PATH, MPRIS + ".Player", VERBS[verb])
+            time.sleep(0.8)
+    except GLib.Error as error:
+        sys.exit(f"The player refused: {error.message}")
+    print(now(name))
+
+
+if __name__ == "__main__":
+    main()

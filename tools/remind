@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Archeon's reminders. When it is time he walks up on the desktop and stomps until you click.
+
+archeon remind in 20m 'take out the laundry'    also 90s, 2h, 1h30m
+archeon remind at 15:00 'call back'             the next 15:00; 3pm works too
+archeon remind at 'tomorrow 9:00' 'invoice'     also 'day after tomorrow 9:00', 'fri 9:00', '2027-01-05 9:00'
+  --every day|weekday|week                      repeat it
+archeon remind list
+archeon remind remove ID"""
+import datetime as dt
+import json
+import re
+import secrets
+import sys
+
+from common import STATE, date, option, weekday
+
+FILE = STATE / "reminders.json"
+EVERY = {"day": ", every day", "weekday": ", on weekdays", "week": ", every week"}
+
+
+def load():
+    try:
+        return json.loads(FILE.read_text())
+    except (OSError, ValueError):
+        return []
+
+
+def save(items):
+    FILE.parent.mkdir(parents=True, exist_ok=True)
+    part = FILE.with_suffix(".part")
+    part.write_text(json.dumps(items, ensure_ascii=False))
+    part.chmod(0o600)
+    part.replace(FILE)
+
+
+def span(text):
+    found = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m(?:in)?)?(?:(\d+)s)?", text.replace(" ", ""))
+    if not found or not any(found.groups()):
+        sys.exit("I don't understand that time. Examples: 20m, 1h30m, 90s.")
+    h, m, s = (int(x or 0) for x in found.groups())
+    try:
+        return dt.timedelta(hours=h, minutes=m, seconds=s)
+    except OverflowError:
+        sys.exit("That is too far away.")
+
+
+def moment(text, now):
+    found = re.fullmatch(r"(?:(.+?)\s+)?(\d{1,2})(?::(\d\d))?\s?(am|pm)?", " ".join(text.lower().split()))
+    if not found:
+        sys.exit("I don't understand that time. Examples: 15:00, 'tomorrow 9:00', 'fri 9:00', '2027-01-05 9:00'.")
+    day, hour, minute, half = found[1], int(found[2]), int(found[3] or 0), found[4]
+    try:
+        if half:
+            if not 1 <= hour <= 12:
+                raise ValueError
+            hour = hour % 12 + (12 if half == "pm" else 0)
+        at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if day in ("tomorrow", "day after tomorrow"):
+            return at + dt.timedelta(days=1 if day == "tomorrow" else 2)
+        if day and weekday(day) is not None:
+            at += dt.timedelta(days=(weekday(day) - now.weekday()) % 7)
+            return at if at > now else at + dt.timedelta(days=7)
+        if day and day != "today":
+            at = dt.datetime.combine(dt.date.fromisoformat(day), at.time())
+        elif not day and at <= now:
+            at += dt.timedelta(days=1)
+    except ValueError:
+        sys.exit("There is no such date or time.")
+    if at <= now:
+        sys.exit("That time has already passed.")
+    return at
+
+
+def show(item):
+    at = dt.datetime.fromtimestamp(item["at"])
+    return f"{item['id']}  {date(at, at.year != dt.date.today().year)} {at:%H:%M}{EVERY.get(item.get('every'), '')}  {item['text']}"
+
+
+def main():
+    args, now = sys.argv[1:], dt.datetime.now()
+    every = option(args, "--every")
+    if every and every not in EVERY:
+        sys.exit(__doc__)
+    if args == ["list"]:
+        print("\n".join(show(i) for i in sorted(load(), key=lambda i: i["at"])) or "There are no reminders.")
+    elif len(args) == 2 and args[0] == "remove":
+        items = load()
+        rest = [i for i in items if i["id"] != args[1]]
+        if len(rest) == len(items):
+            sys.exit("There is no such id.")
+        save(rest)
+        print("Removed.")
+    elif len(args) == 3 and args[0] in ("in", "at"):
+        at = now + span(args[1]) if args[0] == "in" else moment(args[1], now)
+        if every == "weekday":
+            while at.weekday() > 4:
+                at += dt.timedelta(days=1)
+        item = {"id": secrets.token_hex(2), "at": int(at.timestamp()), "text": " ".join(args[2].split())[:300], **({"every": every} if every else {})}
+        save([*load(), item])
+        print("Set: " + show(item))
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

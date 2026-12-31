@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Windows and system switches, through Archeon on the desktop.
+
+windows                              the list: number, app, title, workspace
+show WINDOW | hide WINDOW|all | solo WINDOW | close WINDOW | previous
+left|right|top|bottom WINDOW [percent]    center|full WINDOW
+beside WINDOW1 WINDOW2 [percent]     the first on the left, the second on the right
+grid [2x2] [WINDOWS...]              an even grid; no windows: all of the workspace, no size: picks one
+place WINDOW=x,y,width,height ...    any layout, in percent of the screen, e.g. browser=0,0,60,100 terminal=60,0,40,50 files=60,50,40,50
+monitor WINDOW N                     to another monitor
+workspace N|new|next|previous        move WINDOW N|new
+back                                 takes back the last change of the layout
+volume [30|+10|-10|mute|unmute]      brightness [30|+10|-10]      mic [mute|unmute]
+dark | light                         dnd|nightlight|bluetooth|wifi on|off
+power saver|balanced|performance
+screenshot | lock | sleep | status
+--wait first: waits up to 6 s for the window to open
+WINDOW: a number from the list, an app's name, terminal, browser, files, calendar, settings, editor, or a piece of the title"""
+import sys
+import time
+
+from common import CONFIG, needs_session
+
+args = sys.argv[1:]
+wait = args[:1] == ["--wait"]
+if wait:
+    args = args[1:]
+if not args:
+    sys.exit(__doc__)
+needs_session("desk")
+from gi.repository import Gio, GLib  # noqa: E402
+
+NAME = "io.github.realcgslav.Archeon"
+try:
+    token = (CONFIG / "token").read_text().strip()
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    until = time.monotonic() + (6 if wait else 0)
+    while True:
+        answer = bus.call_sync(NAME, "/" + NAME.replace(".", "/"), NAME, "Do", GLib.Variant("(sas)", (token, args)), None, 0, 8000, None).unpack()[0]
+        if "no open window" not in answer or time.monotonic() > until:
+            break
+        time.sleep(0.4)
+    print(answer)
+    sys.exit(answer.startswith("Failed"))
+except (OSError, GLib.Error) as error:
+    sys.exit(f"Archeon on the desktop doesn't answer: {error}")

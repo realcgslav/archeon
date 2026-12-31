@@ -1,0 +1,29 @@
+name: It works on my machine!
+description: Tell us where he feels at home
+title: "Works on: "
+labels: [works]
+body:
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      placeholder: Ubuntu 26.10, GNOME 51.1, one monitor at 200 %, Intel
+    validations:
+      required: true
+  - type: checkboxes
+    id: tried
+    attributes:
+      label: What did you try?
+      options:
+        - label: Talking to him in the bubble
+        - label: Voice and dictation
+        - label: Moving windows
+        - label: Dropping him on a window
+        - label: Working inside apps
+        - label: Connectors or mail
+        - label: Dancing
+        - label: Throwing him around
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything odd or especially nice?

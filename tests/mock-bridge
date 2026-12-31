@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""A stand-in for the Pi Roam plugin, for tests and recordings: same HTTP protocol, a throwaway token, scripted answers.
+
+    mock-bridge [--port 8899] [--token-file FILE] [--port-file FILE] [--script FILE]
+
+What is said picks the script: 'ask' and 'connector' ask first, 'long' answers at length, 'copy' fills the clipboard;
+anything else gets a plain answer. --script FILE brings your own: a JSON list of
+{"match": "regex", "events": [{"wait": 0.8}, {"type": "step", "step": "web"}, ..., {"type": "answer", "text": "..."}]}.
+An 'ask' event holds the script until it is settled; events under its "no" key replace the rest after a refusal.
+Beyond the protocol, with the same token: POST _push sends one event (or a list) at once, POST _set changes
+{"models": [...], "connectors": [...]}, GET _log gives every request so far.
+"""
+import argparse, json, re, secrets, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+p = argparse.ArgumentParser()
+p.add_argument('--port', type=int, default=8899, help='0 picks a free one')
+p.add_argument('--token-file')
+p.add_argument('--port-file')
+p.add_argument('--script')
+o = p.parse_args()
+BASE = '/x/realcgslav.archeon/'
+token = secrets.token_hex(32)
+if o.token_file:
+    try:
+        token = open(o.token_file).read().strip()
+    except FileNotFoundError:
+        open(o.token_file, 'w').write(token)
+
+lock = threading.Condition()
+events, asks, log = [], {}, []
+seq = int(time.time() * 1000)
+run = 0  # the script now going; a newer number ends the older one
+data = {
+    'watchers': [],
+    'models': [
+        {'id': 'anthropic/claude-haiku-5-5', 'name': 'Claude Haiku 5.5', 'provider': 'anthropic'},
+        {'id': 'openai/gpt-6-mini', 'name': 'GPT-6 mini', 'provider': 'openai'},
+        {'id': 'ollama/qwen4', 'name': 'Qwen 4', 'provider': 'ollama'},
+    ],
+    'connectors': [
+        {'name': 'Linear', 'status': 'connected', 'tools': 23, 'where': 'global'},
+        {'name': 'GitHub', 'status': 'connected', 'tools': 41, 'where': 'archeon'},
+        {'name': 'Notion', 'status': 'signIn', 'tools': 0, 'where': 'global'},
+        {'name': 'Slack', 'status': 'failed', 'tools': 0, 'where': 'global'},
+    ],
+}
+
+
+def ask(**e):
+    return {'type': 'ask', 'tool': 'bash', 'serious': False, **e}
+
+
+SCRIPTS = [
+    {'match': r'\bconnector|linear', 'events': [
+        {'wait': .6}, {'type': 'step', 'step': 'connector', 'label': 'Linear'}, {'wait': 1.2},
+        ask(kind='connector', tool='mcp__linear__create_issue', why='Create an issue in Linear?', always=True,
+            command='Title: Bubble overlaps the dock\nTeam: Desktop\nDescription: On a small screen the bubble covers the dock.',
+            no=[{'type': 'answer', 'text': 'Fine. The bug stays our little secret.'}]),
+        {'wait': .8}, {'type': 'answer', 'text': 'Filed as DESK-142. Somebody will surely look at it. Someday.', 'glad': True}]},
+    {'match': r'\bask\b|update', 'events': [
+        {'wait': .6}, {'type': 'step', 'step': 'here'}, {'wait': 1},
+        ask(kind='change', command='systemctl --user restart pipewire', why='Restart the sound service, it is stuck',
+            no=[{'type': 'answer', 'text': 'As you wish. Enjoy the silence.'}]),
+        {'wait': .8}, {'type': 'step', 'step': 'change'}, {'wait': .8},
+        {'type': 'answer', 'text': 'Sound is back. You are welcome.', 'glad': True}]},
+    {'match': r'\blong\b', 'events': [
+        {'wait': .8}, {'type': 'step', 'step': 'web'}, {'wait': 1},
+        {'type': 'answer', 'text': '\n\n'.join('Paragraph %d. ' % i + 'A fairly long answer goes on and on, as answers do. ' * 4 for i in range(1, 9))}]},
+    {'match': r'\bcopy\b', 'events': [{'wait': .8}, {'type': 'answer', 'text': 'Here: hello@example.com', 'copy': 'hello@example.com'}]},
+    {'match': '', 'events': [{'wait': .8}, {'type': 'step', 'step': 'think'}, {'wait': .8},
+                             {'type': 'answer', 'text': 'I am only a mock, but I agree with everything you said.'}]},
+]
+if o.script:
+    SCRIPTS = json.load(open(o.script)) + SCRIPTS
+
+
+def tell(e):
+    global seq
+    with lock:
+        seq += 1
+        events.append((seq, e))
+        lock.notify_all()
+
+
+def play(steps, me):
+    tell({'type': 'state', 'working': True})
+    todo = list(steps)
+    while todo and run == me:
+        e = dict(todo.pop(0))
+        if 'wait' in e:
+            time.sleep(e['wait'])
+            continue
+        if e['type'] == 'ask':
+            no = e.pop('no', [{'type': 'answer', 'text': 'Then no.'}])
+            e['request'] = e.get('request') or secrets.token_hex(16)
+            e.setdefault('url', page())
+            asks[e['request']] = e
+            tell(e)
+            with lock:
+                while run == me and 'verdict' not in e:
+                    lock.wait(1)
+            if not e.get('verdict'):
+                todo = list(no)
+            continue
+        if e['type'] == 'answer':
+            tell({'type': 'state', 'working': False})
+            e.setdefault('url', page())
+            e.setdefault('glad', False)
+        tell(e)
+    if run == me and not any(e.get('type') == 'answer' for e in steps):
+        tell({'type': 'state', 'working': False})
+
+
+def page():
+    return f'http://127.0.0.1:{server.server_port}/at/w/mock'
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def send(self, value, code=200):
+        b = json.dumps(value).encode()
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(b)))
+        self.end_headers()
+        try:
+            self.wfile.write(b)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def route(self):
+        u = urlparse(self.path)
+        if self.headers.get('Authorization') != f'Bearer {token}':
+            self.send({}, 403)
+            return None, {}
+        name = u.path[len(BASE):] if u.path.startswith(BASE) else u.path.lstrip('/')
+        return name, {k: v[0] for k, v in parse_qs(u.query).items()}
+
+    def do_GET(self):
+        name, q = self.route()
+        if name is None:
+            return
+        asked = {k: v for k, v in q.items() if k != 'after'}
+        if name == 'events' and asked != data.get('polled', {}):
+            # what the desktop adds to its questions, noted when it changes
+            data['polled'] = asked
+            log.append({'at': time.time(), 'poll': asked})
+        if name != 'events':
+            log.append({'at': time.time(), 'get': name})
+        if name == 'events':
+            after = q.get('after', '')
+            if not after.isdigit():
+                # a pet that just woke: what still waits for it, not what it missed
+                return self.send({'next': seq, 'events': [{k: v for k, v in e.items() if k != 'verdict'} for e in asks.values() if 'verdict' not in e]})
+            with lock:
+                lock.wait_for(lambda: seq > int(after), 25)
+                self.send({'next': seq, 'events': [{k: v for k, v in e.items() if k != 'verdict'} for n, e in events if n > int(after)]})
+        elif name == 'models':
+            self.send({'models': data['models']})
+        elif name == 'connectors':
+            self.send({'connectors': data['connectors'], 'url': f'http://127.0.0.1:{server.server_port}/at'})
+        elif name == '_log':
+            self.send(log)
+        else:
+            self.send({}, 404)
+
+    def do_POST(self):
+        global run
+        body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+        name, _ = self.route()
+        if name is None:
+            return
+        log.append({'at': time.time(), 'post': name, 'body': body})
+        if name == 'say':
+            said = body.get('text') or ''
+            run += 1
+            script = next(s for s in SCRIPTS if re.search(s['match'], said, re.I))
+            threading.Thread(target=play, args=(script['events'], run), daemon=True).start()
+            self.send({'session': 'mock'})
+        elif name == 'answer':
+            e = asks.get(str(body.get('request')))
+            if e is None or not isinstance(body.get('allow'), bool):
+                return self.send({}, 404)
+            with lock:
+                e.setdefault('verdict', body['allow'])
+                lock.notify_all()
+            tell({'type': 'settled', 'request': e['request']})
+            self.send({})
+        elif name == 'stop':
+            run += 1
+            for e in asks.values():
+                e.setdefault('verdict', False)
+            tell({'type': 'state', 'working': False})
+            self.send({})
+        elif name == 'fresh':
+            self.send({})
+        elif name == 'connector':
+            self.send({'ok': True})
+        elif name == 'watcher':
+            on = data['watchers']
+            if body.get('action') == 'list':
+                self.send({'watchers': on})
+            elif body.get('action') == 'remove':
+                data['watchers'] = [w for w in on if w['name'] != body.get('name')]
+                self.send({'removed': len(data['watchers']) < len(on)})
+            elif body.get('connector') == 'GitHub':
+                time.sleep(1)
+                self.send({'error': 'GitHub has no tool that brings news'})
+            else:
+                time.sleep(1)
+                w = {'name': str(body.get('connector')).lower(), 'connector': body.get('connector'), 'mode': 'wait'}
+                on.append(w)
+                self.send({'watcher': w, 'sample': []})
+        elif name == '_push':
+            for e in body if isinstance(body, list) else [body]:
+                if e.get('type') == 'ask':
+                    e.setdefault('request', secrets.token_hex(16))
+                    e.setdefault('url', page())
+                    asks[e['request']] = e
+                tell(e)
+            self.send({})
+        elif name == '_set':
+            data.update(body)
+            self.send({})
+        else:
+            self.send({}, 404)
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+
+server = Server(('127.0.0.1', o.port), H)
+if o.port_file:
+    open(o.port_file, 'w').write(str(server.server_port))
+print(f'mock bridge on http://127.0.0.1:{server.server_port}{BASE}' + ('' if o.token_file else f'  token {token}'), flush=True)
+server.serve_forever()

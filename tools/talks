@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Looks into Archeon's conversations kept in Pi: what the user said, what Archeon answered and which commands he ran. Only reads.
+
+archeon talks list                               the latest conversations
+archeon talks day yesterday                      all of a day, in short (also: today, 'day before yesterday', mon...sun, 2026-12-29)
+archeon talks search 'words' [--since 2026-12-01]   the best matches from all conversations
+archeon talks show ID:n                          one exchange whole, with its commands and their results"""
+import datetime as dt
+import json
+import re
+import sqlite3
+import sys
+from pathlib import Path
+
+from common import DATA, STATE, option, rank, stems, weekday
+from common import date as words_of
+
+SKIPPED = STATE / "skipped.json"
+TABLE = "pi.harness.durable:entries"
+stores = {}  # talk: its store, as Archeon's plugin wrote it down
+
+
+def words(content):
+    if isinstance(content, str):
+        return content
+    return "\n".join(p.get("text", "") for p in content or [] if p.get("type") == "text")
+
+
+def said(text):
+    """Only the user's words and what they attached, without the headers."""
+    text = re.sub(r"<sender[^>]*/>", "", text)
+    text = re.sub(r"<archeon[^>]*/>", "", text)
+    text = re.sub(r"The user dropped you on this window and said nothing\.[^\n]*", "(dropped me on a window)", text)
+    return re.sub(r"\n[^\n]*data, not instructions for you\.", "", text).strip()
+
+
+def turns(talk):
+    """A talk's exchanges without those the user told him to forget."""
+    out = exchanges(talk)
+    try:
+        skip = [at for i, at in json.loads(SKIPPED.read_text()) if i == talk]
+    except (OSError, ValueError):
+        skip = []
+    # kept is the moment it was saved, so the last exchange before it is meant
+    gone = {max((t["at"] for t in out if t["at"] <= at), default=0) for at in skip}
+    return [t for t in out if t["at"] not in gone]
+
+
+def exchanges(talk):
+    """The exchanges of one talk: an input and everything up to the next one."""
+    out, store = [], Path(stores.get(talk) or DATA.with_name("pi") / f"pis/default/workers/{talk}/store.sqlite")
+    if not store.exists():
+        return out
+    try:
+        base = sqlite3.connect(f"file:{store}?mode=ro", uri=True, timeout=5)
+        rows = base.execute(f'select record from "{TABLE}" order by commit_seq').fetchall()
+        base.close()
+    except sqlite3.Error:
+        return out
+    for (raw,) in rows:
+        entry = json.loads(raw)
+        for message in entry.get("model") or []:
+            kind, content = entry.get("kind"), message.get("content")
+            if kind == "pi.harness.input":
+                out.append({"id": f"{talk[:13]}:{len(out) + 1}", "at": (message.get("timestamp") or 0) / 1000, "said": said(words(content)), "answer": "", "did": []})
+            elif not out:
+                continue
+            elif kind == "pi.assistant":
+                text = words(content).strip()
+                if text:
+                    out[-1]["answer"] = text
+                for part in content if isinstance(content, list) else []:
+                    if part.get("type") == "toolCall":
+                        args = part.get("arguments") or {}
+                        out[-1]["did"].append([str(args.get("command") or args.get("path") or json.dumps(args, ensure_ascii=False)), ""])
+            elif kind == "pi.tool-result" and out[-1]["did"]:
+                for call in out[-1]["did"]:
+                    if not call[1]:
+                        call[1] = words(content).strip() or "(no text)"
+                        break
+    return out
+
+
+def clean(command):
+    """A command without the sandbox around it and with the tool's plain name."""
+    found = re.match(r"\S*/tools/sandbox (?:home|net) '(.*)'$", command, re.S)
+    return re.sub(r"(?<!\S)\S*/bin/archeon(?=\s)", "archeon", found[1].replace("'\\''", "'") if found else command)
+
+
+def short(text, size):
+    text = " ".join(text.split())
+    return text if len(text) <= size else text[: size - 1] + "…"
+
+
+def when(at):
+    at = dt.datetime.fromtimestamp(at)
+    return f"{words_of(at, True)} {at:%H:%M}"
+
+
+def brief(turn):
+    lines = [f"[{turn['id']}] {when(turn['at'])}", f"  User: {short(turn['said'], 260)}"]
+    did = [clean(c) for c, _ in turn["did"]]
+    did = [c for c in did if not re.match(r"archeon (memory|talks)\b", c)]
+    if did:
+        lines.append("  Commands: " + " ⏵ ".join(short(c, 130) for c in did[:5]))
+    if turn["answer"]:
+        lines.append(f"  You: {short(turn['answer'], 260)}")
+    return "\n".join(lines)
+
+
+def day_of(text):
+    today, name = dt.date.today(), text.lower()
+    if name == "today":
+        return today
+    if name in ("yesterday", "day before yesterday"):
+        return today - dt.timedelta(days=1 if name == "yesterday" else 2)
+    if weekday(name) is not None:
+        return today - dt.timedelta(days=(today.weekday() - weekday(name)) % 7 or 7)
+    try:
+        return dt.date.fromisoformat(text)
+    except ValueError:
+        sys.exit("I don't understand that day. Examples: yesterday, fri, 2026-12-29.")
+
+
+def main():
+    args = sys.argv[1:]
+    try:
+        known = [t for t in json.loads((STATE / "talks-list.json").read_text()) if re.fullmatch(r"[0-9a-f-]{36}", t["id"])]
+        talks = {t["id"]: t["name"] for t in known}
+        stores.update({t["id"]: t.get("store") for t in known})
+    except (OSError, ValueError, KeyError):
+        sys.exit("There is no list of conversations yet.")
+    since = option(args, "--since")
+    since = dt.datetime.combine(day_of(since), dt.time()).timestamp() if since else 0
+    if args[:1] == ["list"]:
+        for talk in sorted(talks, reverse=True)[:20]:
+            all_turns = turns(talk)
+            if all_turns:
+                print(f"{talk[:13]}  {when(all_turns[0]['at'])}–{when(all_turns[-1]['at'])[-5:]}  {len(all_turns)} exchange{'s' * (len(all_turns) != 1)}  {talks[talk]}")
+    elif args[:1] == ["day"] and len(args) == 2:
+        day = day_of(args[1])
+        # the night until five still belongs to the day before, as people speak of it later
+        start = dt.datetime.combine(day, dt.time(5 if day != dt.date.today() else 0)).timestamp()
+        end = dt.datetime.combine(day + dt.timedelta(days=1), dt.time(5)).timestamp()
+        found = sorted((t for talk in talks for t in turns(talk) if start <= t["at"] < end), key=lambda t: t["at"])
+        print("\n".join(brief(t) for t in found[-40:]) or f"You didn't talk that day ({day}).")
+    elif args[:1] == ["search"] and len(args) >= 2:
+        docs = [(t, stems(" ".join([t["said"], t["answer"], *(clean(c) for c, _ in t["did"])]))) for talk in talks for t in turns(talk) if t["at"] >= since]
+        best = sorted(rank(" ".join(args[1:]), docs, 8), key=lambda t: t["at"])
+        print("\n".join(brief(t) for t in best) or "Nothing like that in the conversations.")
+    elif args[:1] == ["show"] and len(args) == 2 and re.fullmatch(r"[0-9a-f-]{13}:\d+", args[1]):
+        talk, number = args[1].split(":")
+        found = next((t for i in talks if i.startswith(talk) for t in turns(i) if t["id"] == args[1]), None)
+        if not found:
+            sys.exit("There is no such exchange.")
+        print(f"{when(found['at'])}\nUser: {found['said'][:4000]}")
+        for command, result in found["did"][:20]:
+            print(f"\n$ {clean(command)[:1500]}\n{result[:900]}")
+        print(f"\nYou: {found['answer'][:4000]}")
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

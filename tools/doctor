@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Checks every part of Archeon and says how to fix what is wrong. Changes nothing.
+
+archeon doctor              everything
+archeon doctor --needs      only the programs and libraries he needs, with the names of their packages
+archeon doctor --needs --voice    with those that build his ears"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+
+from common import CONFIG, DATA, HOME, base
+
+HERE = Path(__file__).resolve().parents[1]
+UUID = "archeon@realcgslav.github.io"
+SHELLS = json.loads((HERE / "gnome/metadata.json").read_text())["shell-version"]
+bad = soft = 0
+
+
+def ok(text):
+    print(f"  ok    {text}")
+
+
+def wrong(text, fix, needed=True):
+    global bad, soft
+    bad, soft = bad + needed, soft + (not needed)
+    print(f"  {'FIX ' if needed else 'maybe'} {text}\n        → {fix}" if fix else f"  {'FIX ' if needed else 'maybe'} {text}")
+
+
+def run(*command, timeout=15, **more):
+    """Its exit code and what it said; 127 when it isn't there."""
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=timeout, **more)
+        return done.returncode, (done.stdout + done.stderr).strip()
+    except FileNotFoundError:
+        return 127, ""
+    except (OSError, subprocess.SubprocessError) as error:
+        return 1, str(error)
+
+
+# ---- programs and libraries
+
+def library(*names):
+    """Whether Python finds these libraries of GNOME, asked in another process: a broken one must not end this one."""
+    return run(sys.executable, "-c", "import gi, sys\nfor a in sys.argv[1:]: gi.require_version(*a.split('='))", *names)[0] == 0
+
+
+def program(name):
+    return lambda: shutil.which(name) is not None
+
+
+# what, whether it is there, whether he can do without it, its package on Arch, Fedora and Debian or Ubuntu
+NEEDS = [
+    ("python-gobject: his tools talk to the desktop through it", lambda: library("Gio=2.0"), True, "python-gobject", "python3-gobject", "python3-gi"),
+    ("bubblewrap: the read-only sandbox his commands run in", program("bwrap"), True, "bubblewrap", "bubblewrap", "bubblewrap"),
+    ("glib-compile-schemas: his settings", program("glib-compile-schemas"), True, "glib2", "glib2", "libglib2.0-bin"),
+    ("gtk-launch: opening apps", program("gtk-launch"), True, "gtk3", "gtk3", "libgtk-3-bin"),
+    ("Evolution's calendar libraries: your calendars", lambda: library("EDataServer=1.2", "ECal=2.0"), False, "evolution-data-server", "evolution-data-server", "gir1.2-ecal-2.0 gir1.2-edataserver-1.2"),
+    ("Atspi: working inside other apps", lambda: library("Atspi=2.0"), False, "at-spi2-core", "at-spi2-core", "gir1.2-atspi-2.0"),
+    ("pw-record: hearing you, and dancing to music", program("pw-record"), False, "pipewire-audio", "pipewire-utils", "pipewire-bin"),
+    ("g++: builds his rhythm and his ears", program("g++"), False, "gcc", "gcc-c++", "g++"),
+    ("secret-tool: keys of connectors he writes", program("secret-tool"), False, "libsecret", "libsecret", "libsecret-tools"),
+    ("pdftotext: reading PDFs", program("pdftotext"), False, "poppler", "poppler-utils", "poppler-utils"),
+]
+
+
+def rust():
+    found = re.match(r"cargo 1\.(\d+)", run("cargo", "--version")[1])
+    return bool(found) and int(found[1]) >= 89
+
+
+VOICE = [
+    ("Rust 1.89 or newer: builds his ears", rust, True, "rust", "cargo", "cargo"),
+    ("git: fetches the source of his ears", program("git"), True, "git", "git", "git"),
+    ("curl: fetches the speech models", program("curl"), True, "curl", "curl", "curl"),
+]
+FAMILIES = {"arch": (0, "sudo pacman -S --needed"), "fedora": (1, "sudo dnf install"), "debian": (2, "sudo apt install")}
+
+
+def family():
+    """arch, fedora or debian, else None."""
+    try:
+        text = Path("/etc/os-release").read_text()
+    except OSError:
+        return None
+    ids = " ".join(re.findall(r'^ID(?:_LIKE)?="?([^"\n]*)', text, re.M)).split()
+    return next((name for name in ids for name in [{"ubuntu": "debian", "rhel": "fedora"}.get(name, name)] if name in FAMILIES), None)
+
+
+def needs(voice):
+    packages, distro = [], family()
+    for what, there, needed, *names in NEEDS + (VOICE if voice else []):
+        # without these his ears can't be built, so they are no longer a maybe
+        needed = needed or voice and what.startswith(("g++", "pw-record"))
+        if there():
+            ok(what)
+            continue
+        packages += [names[FAMILIES[distro][0]]] if distro else [" / ".join(dict.fromkeys(names))]
+        wrong(what, "", needed)
+    if packages:
+        print("\nTo install what is missing:\n    " + (f"{FAMILIES[distro][1]} {' '.join(packages)}" if distro else "\n    ".join(["(Arch / Fedora / Debian names)", *packages])))
+        if voice and not rust() and distro == "debian":
+            print("If your distribution's Rust is older than 1.89, get it from https://rustup.rs instead of the cargo package.")
+
+
+# ---- the parts of Archeon
+
+def desktop():
+    found = re.search(r"GNOME Shell (\d+)", run("gnome-shell", "--version")[1])
+    if not found:
+        wrong("GNOME Shell isn't here", "Archeon lives in GNOME; other desktops don't work")
+    elif found[1] not in SHELLS:
+        wrong(f"GNOME {found[1]}", f"this version of Archeon is made for GNOME {', '.join(SHELLS)}")
+    else:
+        ok(f"GNOME {found[1]}")
+    kind = os.environ.get("XDG_SESSION_TYPE")
+    if kind == "x11":
+        wrong("an X11 session", "log in to GNOME on Wayland")
+    link = base("XDG_DATA_HOME", ".local/share") / "gnome-shell/extensions" / UUID
+    if not link.exists():
+        wrong("the extension isn't installed", f"run {HERE}/install.sh")
+        return
+    if link.resolve() != HERE / "gnome":
+        wrong(f"the extension in {link} isn't the one from {HERE}", f"remove it, then run {HERE}/install.sh", False)
+    if not (link / "schemas/gschemas.compiled").exists():
+        wrong("the extension's settings aren't compiled", f"glib-compile-schemas '{link}/schemas'")
+    code, on = run("gsettings", "get", "org.gnome.shell", "enabled-extensions")
+    others = [u for u in re.findall(r"'(archeon@[^']+)'", on) if u != UUID]
+    if others:
+        wrong(f"another Archeon is on: {', '.join(others)}", f"gnome-extensions disable {others[0]}")
+    if code == 0 and f"'{UUID}'" not in on:
+        wrong("the extension is off", f"gnome-extensions enable {UUID}")
+        return
+    if run("gsettings", "get", "org.gnome.shell", "disable-user-extensions")[1] == "true":
+        wrong("GNOME has all extensions switched off", "gsettings set org.gnome.shell disable-user-extensions false")
+    info = run("gnome-extensions", "info", UUID)[1]
+    state = re.search(r"State: (\S.*)", info)
+    if state and state[1] in ("ACTIVE", "ENABLED"):
+        ok("he is on the desktop")
+    elif state and state[1] in ("ERROR", "OUT OF DATE"):
+        wrong(f"the extension's state is {state[1]}", "journalctl --user -b -g archeon shows why")
+    else:
+        wrong("GNOME hasn't loaded the extension yet", "log out and in again")
+
+
+def command():
+    link = HOME / ".local/bin/archeon"
+    if not link.exists():
+        wrong("the archeon command isn't linked", f"run {HERE}/install.sh")
+    elif link.resolve() != HERE / "bin/archeon":
+        wrong(f"{link} belongs to another copy, {link.resolve()}", f"run {HERE}/install.sh from the copy you use")
+    elif shutil.which("archeon"):
+        ok("the archeon command")
+    else:
+        wrong("~/.local/bin isn't in your PATH, so 'archeon' needs its whole path in a terminal", "Archeon himself doesn't mind; to fix it, add ~/.local/bin to PATH", False)
+    code, said = run(str(HERE / "tools/sandbox"), "home", "true", cwd=Path.home())
+    if shutil.which("bwrap"):
+        ok("the sandbox works") if code == 0 else wrong(f"the sandbox doesn't start: {said.splitlines()[0][:200] if said else code}", "Ubuntu may block it for ordinary users: see 'unprivileged user namespaces' in its AppArmor documentation")
+
+
+def brain():
+    pi = shutil.which("pi-roam") or next((str(p) for p in [HOME / ".local/bin/pi-roam"] if p.exists()), None)
+    if not pi:
+        wrong("Pi Roam isn't installed: it is his brain", "get it from https://pi.dev, then run install.sh again")
+        return
+    if run(pi, "status")[0] != 0:
+        wrong("Pi isn't running", "pi-roam start")
+        return
+    try:
+        config = json.loads((CONFIG / "config.json").read_text())
+        url = str(config.get("url") or "http://127.0.0.1:8799").rstrip("/")
+    except (OSError, ValueError, AttributeError):
+        config, url = {}, "http://127.0.0.1:8799"
+    if config.get("home") != str(HERE):
+        wrong(f"{CONFIG}/config.json doesn't name this copy as \"home\"", f"run {HERE}/install.sh")
+
+    def ask(route):
+        request = urllib.request.Request(f"{url}/x/realcgslav.archeon/{route}", headers={"authorization": "Bearer " + (CONFIG / "token").read_text().strip()})
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=10) as answer:
+            return json.load(answer)
+
+    try:
+        models, connectors = ask("models")["models"], ask("connectors")["connectors"]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        wrong(f"his plugin in Pi doesn't answer at {url}: {error}", f"run {HERE}/install.sh, then look at: pi-roam plugin list")
+        return
+    ok(f"Pi, with his plugin, at {url}")
+    ok(f"{len(models)} models to think with") if models else wrong("Pi has no model yet", f"open {url} and sign in to a model provider")
+    for one in connectors:
+        state = one.get("status")
+        ok(f"connector {one.get('name')}, {one.get('tools')} tools") if state == "connected" else wrong(f"connector {one.get('name')}: {'needs you to sign in' if state == 'signIn' else state}", f"open {url}", False)
+    if not connectors:
+        print("  --    no connectors yet (mail, issues, home...): archeon mail setup, or add an MCP server in Pi")
+
+
+def ears():
+    voice = DATA / "voice"
+    if (voice / "rhythm").exists():
+        ok("a sense of rhythm")
+    else:
+        wrong("he can't dance to music", "archeon voice --rhythm", False)
+    try:
+        lines = [line.split() for line in (voice / "models/languages").read_text().splitlines()]
+    except OSError:
+        lines = []
+    if not (voice / "hear").exists() or not lines:
+        wrong("he can't hear you (typing works)", "archeon voice --languages en", False)
+    elif lost := [f for f in [*(x[1] for x in lines), "silero_vad.onnx", "tinylid.bin"] if not (voice / "models" / f).exists()]:
+        wrong(f"files of his ears are missing: {', '.join(lost)}", "archeon voice")
+    else:
+        ok(f"ears, for {', '.join(x[0] for x in lines)}")
+
+
+def main():
+    args = set(sys.argv[1:])
+    if args - {"--needs", "--voice"}:
+        sys.exit(__doc__)
+    if "--needs" in args:
+        needs("--voice" in args)
+        sys.exit(bad > 0)
+    for title, check in (("Programs and libraries", lambda: needs(False)), ("Desktop", desktop), ("Command line", command), ("Brain", brain), ("Voice", ears)):
+        print(f"\n{title}" if title != "Programs and libraries" else title)
+        check()
+    print("\n" + (f"{bad} to fix." if bad else "He is fine." if not soft else "He is fine; the maybes are up to you."))
+    sys.exit(bad > 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Archeon's memory: linked Markdown files laid out as in SoMem (arXiv 2611.11929), with real deletion.
+
+archeon memory start                         the core, recent facts and the list of topics
+archeon memory search 'words'                the best matches in facts and sources
+archeon memory topic NAME                    a whole topic
+archeon memory save TOPIC 'fact' --quote 'the user's words' --talk ID [--replaces id]
+archeon memory forget id [id...] --talk ID   deletes a fact and its source for good
+archeon memory forget 'words'                shows what that would be (deletes nothing)
+archeon memory tidy                          rebuilds the views, after editing the files by hand
+
+The files, in ~/.local/share/archeon/memory:
+topics/core.md       a short core, read in every conversation
+topics/<topic>.md    the rest; one fact per line: "- fact (date) ^id", [[topic]] links topics
+sources/<month>.md   the evidence: the user's words a fact came from, and the conversation
+views/               recent facts, a timeline and links; made from the topics by themselves
+"""
+import datetime
+import fcntl
+import json
+import os
+import re
+import secrets
+import sys
+from collections import Counter
+
+from common import MEMORY, STATE, flat, option, rank, stems
+
+SKIPPED = STATE / "skipped.json"
+TOPICS, SOURCES, VIEWS = MEMORY / "topics", MEMORY / "sources", MEMORY / "views"
+FACT = re.compile(r"^- (.*?)(?:\s*\((\d{4}-\d\d-\d\d)[^)]*\))?(?:\s*\^([0-9a-f]{6}))?\s*$")
+CORE_MAX = 60
+
+
+def topic_file(name):
+    slug = re.sub(r"[\W_]+", "-", flat(name)).strip("-")[:40]
+    if not slug:
+        sys.exit("Give the name of a topic.")
+    return TOPICS / f"{slug}.md"
+
+
+def save(path, lines):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(f".{path.name}.part")
+    part.write_text("\n".join(lines).rstrip("\n") + "\n")
+    part.chmod(0o600)
+    part.replace(path)
+
+
+def facts():
+    out = []
+    for path in sorted(TOPICS.glob("*.md")):
+        for line in path.read_text().splitlines():
+            found = FACT.match(line)
+            if found:
+                out.append({"topic": path.stem, "text": found[1], "day": found[2] or "", "id": found[3] or ""})
+    return out
+
+
+def sources():
+    return [line for path in sorted(SOURCES.glob("*.md")) for line in path.read_text().splitlines() if line.startswith("- ^")]
+
+
+def show(fact):
+    return f"^{fact['id']} [{fact['topic']}] {fact['text']}" + (f" ({fact['day']})" if fact["day"] else "")
+
+
+def rebuild():
+    """Gives missing ids and makes the views again, so a deleted fact leaves them too."""
+    for path in TOPICS.glob("*.md"):
+        lines, new = path.read_text().splitlines(), []
+        for line in lines:
+            found = FACT.match(line)
+            new.append(f"{line.rstrip()} ^{secrets.token_hex(3)}" if found and not found[3] else line)
+        if new != lines:
+            save(path, new)
+    for path in list(TOPICS.glob("*.md")) + list(SOURCES.glob("*.md")):
+        if path.stem != "core" and not any(line.startswith("- ") for line in path.read_text().splitlines()):
+            path.unlink()
+    all_facts = facts()
+    dated = sorted((f for f in all_facts if f["day"]), key=lambda f: f["day"], reverse=True)
+    save(VIEWS / "recent.md", ["# Recent", ""] + [f"- {show(f)}" for f in dated[:12]])
+    line, day = ["# Timeline"], None
+    for f in dated:
+        if f["day"] != day:
+            day = f["day"]
+            line += ["", f"## {day}"]
+        line.append(f"- {show(f)}")
+    save(VIEWS / "timeline.md", line)
+    links = sorted({(f["topic"], topic_file(to).stem) for f in all_facts for to in re.findall(r"\[\[([^\]]+)\]\]", f["text"])})
+    save(VIEWS / "links.md", ["# Links", ""] + [f"- {a} → {b}" for a, b in links])
+
+
+def search(words, limit=8):
+    quotes = {line[3:9]: line.split("|", 2)[-1].strip() for line in sources()}
+    docs = []
+    for f in facts():
+        quote = quotes.get(f["id"], "")
+        docs.append((show(f) + (f" — {quote}" if quote else ""), stems(f"{f['topic']} {f['text']} {quote}")))
+    return rank(words, docs, limit)
+
+
+def forget(args):
+    talk = option(args, "--talk")
+    ids = [a.lstrip("^").lower() for a in args if re.fullmatch(r"\^?[0-9a-fA-F]{6}", a)]
+    if not ids or len(ids) != len(args):
+        hits = search(" ".join(args), 12)
+        print("These match (nothing is deleted yet, give the ids):\n" + "\n".join(hits) if hits else "I remember nothing like that.")
+        return
+    gone = [f for f in facts() if f["id"] in ids]
+    # the search of old talks won't show the exchanges where this was said: [talk, when], without the words
+    skip = [[p[1].strip(), int(datetime.datetime.strptime(p[0].split(None, 2)[2].strip(), "%Y-%m-%d %H:%M").timestamp()) + 60] for s in sources() if s[3:9] in ids and len(p := s.split("|", 2)) == 3]
+    skip.append([talk, int(datetime.datetime.now().timestamp()) + 1])
+    skip = [s for s in skip if re.fullmatch(r"[0-9a-f-]{36}", s[0])]
+    for path in list(TOPICS.glob("*.md")):
+        lines = path.read_text().splitlines()
+        kept = [line for line in lines if not ((m := FACT.match(line)) and m[3] in ids)]
+        if kept != lines:
+            save(path, kept)
+    for path in list(SOURCES.glob("*.md")):
+        lines = path.read_text().splitlines()
+        kept = [line for line in lines if not (line.startswith("- ^") and line[3:9] in ids)]
+        if kept != lines:
+            save(path, kept)
+    rebuild()
+    if not gone:
+        sys.exit("There is no such id.")
+    if skip:
+        try:
+            old = json.loads(SKIPPED.read_text())
+        except (OSError, ValueError):
+            old = []
+        save(SKIPPED, [json.dumps(old + skip)])
+    print("Deleted for good:\n" + "\n".join(f"- {f['text']}" for f in gone))
+    rest = search(" ".join(f["text"] for f in gone), 4)
+    if rest:
+        print("Similar ones that stay (if they are about the same, delete them too):\n" + "\n".join(rest))
+
+
+def main():
+    args = sys.argv[1:]
+    what = args.pop(0) if args else ""
+    if what not in ("start", "search", "topic", "save", "forget", "tidy"):
+        sys.exit(__doc__)
+    os.umask(0o077)
+    try:
+        for folder in (TOPICS, SOURCES, VIEWS):
+            folder.mkdir(parents=True, exist_ok=True)
+        lock = open(MEMORY / ".lock", "w")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    except OSError:
+        # the read-only sandbox: looking is still possible
+        if what not in ("start", "search", "topic"):
+            raise
+        lock = None
+    if what == "start":
+        if lock:
+            rebuild()
+        core = TOPICS / "core.md"
+        print(core.read_text().strip() if core.exists() else "# The core is empty")
+        rest = [f for f in facts() if f["topic"] != "core"]
+        recent = sorted((f for f in rest if f["day"]), key=lambda f: f["day"], reverse=True)[:8]
+        if recent:
+            print("\n# Recent\n" + "\n".join(f"- {show(f)}" for f in recent))
+        count = Counter(f["topic"] for f in rest)
+        print("\n# Topics\n" + (", ".join(f"{t} ({n})" for t, n in count.items()) or "nothing besides the core"))
+    elif what == "search" and args:
+        print("\n".join(search(" ".join(args))) or "I remember nothing about that.")
+    elif what == "topic" and args:
+        path = topic_file(args[0])
+        print(path.read_text().strip() if path.exists() else "There is no such topic.")
+    elif what == "save":
+        quote, talk, instead = option(args, "--quote"), option(args, "--talk"), option(args, "--replaces").lstrip("^")
+        if len(args) != 2:
+            sys.exit(__doc__)
+        path, fact = topic_file(args[0]), " ".join(args[1].split())[:400]
+        if re.search(r"passw(or)?d|passphrase|has[łl]o|\btoken\b|(api|private|secret).?key|\bPIN\b|sk-[a-z0-9]{8}", fact + quote, re.I):
+            sys.exit("I don't save passwords, keys and PINs.")
+        known = facts()
+        if not instead and any(flat(f["text"]) == flat(fact) for f in known):
+            print("I remember that already.")
+            return
+        if path.stem == "core" and not instead and sum(f["topic"] == "core" for f in known) >= CORE_MAX:
+            sys.exit("The core is full. Save this in a topic of its own, or replace something old (--replaces id).")
+        new, now = secrets.token_hex(3), datetime.datetime.now()
+        if instead:
+            # the new fact takes the old one's place; the old source goes too, as it is no longer true
+            for old in [*TOPICS.glob("*.md"), *SOURCES.glob("*.md")]:
+                save(old, [line for line in old.read_text().splitlines() if not line.rstrip().endswith(f"^{instead}") and not line.startswith(f"- ^{instead}")])
+        lines = path.read_text().splitlines() if path.exists() else [f"# {args[0].strip().capitalize()}", ""]
+        save(path, [*lines, f"- {fact} ({now:%Y-%m-%d}) ^{new}"])
+        if quote:
+            book = SOURCES / f"{now:%Y-%m}.md"
+            lines = book.read_text().splitlines() if book.exists() else [f"# Sources {now:%Y-%m}", ""]
+            save(book, [*lines, f"- ^{new} {now:%Y-%m-%d %H:%M} | {talk or 'none'} | “{quote[:300]}”"])
+        rebuild()
+        print(f"Remembered: ^{new}")
+        near = [h for h in search(fact, 4) if new not in h][:2]
+        if near:
+            print("Similar, check that they don't contradict it:\n" + "\n".join(near))
+    elif what == "forget" and args:
+        forget(args)
+    elif what == "tidy":
+        rebuild()
+        print("Tidy.")
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

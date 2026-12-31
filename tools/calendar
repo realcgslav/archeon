@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""GNOME's calendars, with those of online accounts such as Google.
+
+archeon calendar                 today
+archeon calendar 14              the next days (60 at most)
+archeon calendar 14 ids          the same with the ids that remove needs
+archeon calendar list            which calendars there are, and which can be written to
+archeon calendar add 'title' FROM [TO] [--calendar 'name'] [--place 'where'] [--notes 'text']
+    whole days: 2026-12-31, or several: 2027-03-12 2027-03-14 (both included)
+    with times: '2027-01-05 16:00' '2027-01-05 17:30' (without an end: one hour)
+archeon calendar remove ID       removes an event; a repeating one whole, with all its dates"""
+import re
+import sys
+from datetime import date, datetime, timedelta
+
+from common import date as words
+from common import flat, needs_session
+
+needs_session("calendar")
+try:
+    import gi
+
+    gi.require_version("EDataServer", "1.2")
+    gi.require_version("ECal", "2.0")
+    from gi.repository import ECal, EDataServer
+
+    # the version of iCal's library that this Evolution was built with: 3.0 or 4.0
+    gi.require_version("ICalGLib", gi.Repository.get_default().get_version("ICalGLib"))
+    from gi.repository import ICalGLib
+except (ImportError, ValueError) as error:
+    sys.exit(f"The calendar needs evolution-data-server and python-gobject ({error}). `archeon doctor` says what to install.")
+
+stop = sys.exit
+registry, sources = None, []
+
+
+def connect(source):
+    return ECal.Client.connect_sync(source, ECal.ClientSourceType.EVENTS, 3, None)
+
+
+def plain(text):
+    return " ".join(re.findall(r"[\w@.]+", flat(text)))
+
+
+def writable():
+    out = []
+    for source in sources:
+        try:
+            client = connect(source)
+            if not client.is_readonly():
+                out.append((source, client))
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+def show(days, ids):
+    start = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    end = start + timedelta(days=days)
+    found = []
+    for source in sources:
+        try:
+            client = connect(source)
+
+            def each(comp, first, _last, *_):
+                # as_timet() ignores the event's time zone, so it is given; whole days have none
+                zone, whole = first.get_timezone(), first.is_date()
+                at = datetime(first.get_year(), first.get_month(), first.get_day()).astimezone() if whole else datetime.fromtimestamp(first.as_timet_with_zone(zone) if zone else first.as_timet()).astimezone()
+                key = f"  id={source.get_uid()}/{comp.get_uid()}" if ids else ""
+                found.append((at, f"{words(at)} {'all day' if whole else format(at, '%H:%M')}  {comp.get_summary() or 'no title'}  [{source.get_display_name()}]{key}"))
+                return True
+
+            client.generate_instances_sync(int(start.timestamp()), int(end.timestamp()), None, each)
+        except Exception as error:  # noqa: BLE001
+            print(f"(calendar {source.get_display_name()}: {error})", file=sys.stderr)
+    print("\n".join(text for _, text in sorted(found)) or "Nothing in the calendar.")
+
+
+def moment(text):
+    for form in ("%Y-%m-%d", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M"):
+        try:
+            at = datetime.strptime(text, form)
+            return at.date() if form == "%Y-%m-%d" else at
+        except ValueError:
+            pass
+    stop(f"I don't understand the date “{text}”. Give 2026-12-31 or '2027-01-05 16:00'.")
+
+
+def ical(at):
+    t = ICalGLib.Time.new_null_time()
+    t.set_date(at.year, at.month, at.day)
+    if isinstance(at, datetime):
+        t.set_time(at.hour, at.minute, 0)
+        t.set_is_date(False)
+        t.set_timezone(ECal.util_get_system_timezone())
+    else:
+        t.set_is_date(True)
+    return t
+
+
+def pick(name):
+    if not name:
+        source = registry.ref_default_calendar()
+        return source, connect(source)
+    have = writable()
+    want = plain(name)
+    exact = [x for x in have if plain(x[0].get_display_name()) == want]
+    near = exact or [x for x in have if want in plain(x[0].get_display_name())]
+    if len(near) != 1:
+        names = ", ".join(sorted({s.get_display_name() for s, _ in near or have}))
+        stop(f"{'Several calendars match' if near else 'There is no writable calendar called'} “{name}”. Choose from: {names}. Nothing was added.")
+    return near[0]
+
+
+def add(args):
+    more, rest = {}, []
+    while args:
+        a = args.pop(0)
+        if a in ("--calendar", "--place", "--notes"):
+            more[a[2:]] = args.pop(0) if args else stop(f"{a} needs a value.")
+        elif a.startswith("--"):
+            stop(f"I don't know {a}.")
+        else:
+            rest.append(a)
+    if len(rest) not in (2, 3) or not rest[0].strip():
+        stop(__doc__)
+    title, first = rest[0].strip(), moment(rest[1])
+    timed = isinstance(first, datetime)
+    last = moment(rest[2]) if len(rest) == 3 else first + timedelta(hours=1) if timed else first
+    if isinstance(last, datetime) != timed:
+        stop("The start and the end must both have a time, or neither.")
+    if last < first or timed and last == first:
+        stop("The end is before the start. Nothing was added.")
+    if (last.date() if timed else last) < date.today():
+        stop("That is in the past, probably the wrong year. Nothing was added.")
+    source, client = pick(more.get("calendar"))
+    event = ICalGLib.Component.new_vevent()
+    event.set_uid(EDataServer.util_generate_uid())
+    event.set_summary(title)
+    event.set_dtstart(ical(first))
+    # a calendar ends whole days on the first day after them
+    event.set_dtend(ical(last if timed else last + timedelta(days=1)))
+    event.set_dtstamp(ICalGLib.Time.new_current_with_zone(ICalGLib.Timezone.get_utc_timezone()))
+    if more.get("place"):
+        event.set_location(more["place"])
+    if more.get("notes"):
+        event.set_description(more["notes"])
+    _, uid = client.create_object_sync(event, ECal.OperationFlags.NONE, None)
+    if timed:
+        when = f"{words(first, True)} {first:%H:%M} – {'' if last.date() == first.date() else words(last, True) + ' '}{last:%H:%M}"
+    else:
+        when = words(first, True) + ("" if last == first else f" – {words(last, True)}") + ", all day"
+    print(f"Added: {title}, {when} [{source.get_display_name()}]  id={source.get_uid()}/{uid}")
+
+
+def drop(key):
+    place, _, uid = key.removeprefix("id=").partition("/")
+    source = registry.ref_source(place)
+    if not source or not uid:
+        stop("There is no such id. Take it from `archeon calendar 14 ids`.")
+    client = connect(source)
+    _, event = client.get_object_sync(uid, None, None)
+    client.remove_object_sync(uid, None, ECal.ObjModType.ALL, ECal.OperationFlags.NONE, None)
+    print(f"Removed: {event.get_summary()} [{source.get_display_name()}]")
+
+
+args = sys.argv[1:]
+try:
+    registry = EDataServer.SourceRegistry.new_sync(None)
+    sources = registry.list_enabled(EDataServer.SOURCE_EXTENSION_CALENDAR)
+    if not args or args[0].isdigit():
+        show(max(1, min(60, int(args[0]))) if args else 1, args[1:] == ["ids"])
+    elif args == ["list"]:
+        have = {s.get_uid() for s, _ in writable()}
+        for source in sources:
+            print(f"{source.get_display_name()}{'' if source.get_uid() in have else '  (read only)'}")
+    elif args[0] == "add":
+        add(args[1:])
+    elif args[0] == "remove" and len(args) == 2:
+        drop(args[1])
+    else:
+        stop(__doc__)
+except gi.repository.GLib.Error as error:
+    stop(f"The calendar refused: {error.message}")

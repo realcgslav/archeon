@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Connectors Archeon wrote himself: small MCP servers over stdio, in one file (.py or .mjs), without packages to install.
+
+connector list
+connector test FILE                 runs it in the sandbox and shows its tools
+connector add NAME FILE             adds it to his project in Pi (again: replaces it)
+connector remove NAME
+connector secret NAME KEY           asks for a password or key in a dialog and keeps it in the system keyring
+
+The program reads a key with: secret-tool lookup service archeon-connector connector NAME key KEY"""
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from common import option
+from bridge import ask
+
+HELLO = [
+    {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "archeon", "version": "1"}}},
+    {"jsonrpc": "2.0", "method": "notifications/initialized"},
+    {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+]
+
+
+def test(file):
+    path = Path(file).expanduser().resolve()
+    if not path.is_file():
+        sys.exit(f"There is no file {file}.")
+    import base64
+    import shlex
+
+    # The program goes in with the command: the sandbox may not see the folder it lies in.
+    lines = "".join(json.dumps(each) + "\n" for each in HELLO)
+    run = "python3" if path.suffix == ".py" else "node"
+    code = base64.b64encode(path.read_bytes()).decode()
+    name = "server.py" if path.suffix == ".py" else "server.mjs"
+    command = f"cd /tmp && echo {code} | base64 -d > {name} && (printf %s {shlex.quote(lines)}; sleep 3) | timeout 10 {run} {name}"
+    sandbox = Path(__file__).resolve().parent / "sandbox"
+    done = subprocess.run([sandbox, "home", command], capture_output=True, text=True, timeout=60)
+    for line in done.stdout.splitlines():
+        try:
+            answer = json.loads(line)
+        except ValueError:
+            sys.exit(f"It printed something that is no JSON-RPC message (print to stderr instead): {line[:200]}")
+        if answer.get("id") == 2:
+            tools = answer.get("result", {}).get("tools", [])
+            for tool in tools:
+                print(f"{tool.get('name')}: {tool.get('description', '')[:120]}" + ("" if isinstance(tool.get("inputSchema"), dict) else "  (no inputSchema: Pi leaves it out)"))
+            sys.exit(None if tools else "It answers, but lists no tools.")
+    sys.exit(f"It doesn't answer tools/list.\n{done.stderr[-1500:]}")
+
+
+def main():
+    args = sys.argv[1:]
+    shown = option(args, "--sha256")
+    verb, rest = (args[0], args[1:]) if args else ("", [])
+    if verb == "list" and not rest:
+        for one in ask("connectors")["connectors"]:
+            print(f"{one['name']}  {one['status']}, {one['tools']} tools" + (", only for Archeon" if one["where"] == "archeon" else ""))
+    elif verb == "test" and len(rest) == 1:
+        test(rest[0])
+    elif verb == "add" and len(rest) == 2:
+        # The gate adds the sum of the text it showed; a person at a terminal needs none.
+        if not shown and not sys.stdin.isatty():
+            sys.exit("Run `archeon connector add NAME FILE` alone, so that the bubble can show the program and ask.")
+        path = Path(rest[1]).expanduser()
+        try:
+            code = path.read_bytes().decode()
+        except (OSError, UnicodeDecodeError) as error:
+            sys.exit(f"Can't read {path}: {error}")
+        body = {"name": rest[0], "code": code, "language": "py" if path.suffix == ".py" else "js"}
+        done = ask("connector", {**body, "sha256": shown or hashlib.sha256(code.encode()).hexdigest()})
+        print(f"Added: {done['status']}, tools: {', '.join(done['tools']) or 'none yet'}")
+        if done["status"] != "connected":
+            sys.exit("It isn't connected yet: look at its Settings in Pi.")
+    elif verb == "remove" and len(rest) == 1:
+        ask("connector", {"name": rest[0], "remove": True})
+        print("Removed.")
+    elif verb == "secret" and len(rest) == 2:
+        name, key = rest
+        typed = subprocess.run(["zenity", "--password", f"--title=Archeon: {key} for {name}"], capture_output=True, text=True)
+        if typed.returncode != 0 or not typed.stdout.strip("\n"):
+            sys.exit("Nothing was typed.")
+        kept = subprocess.run(["secret-tool", "store", f"--label=Archeon: {name} {key}", "service", "archeon-connector", "connector", name, "key", key], input=typed.stdout.strip("\n"), text=True)
+        sys.exit("The keyring didn't take it." if kept.returncode else print("Kept in the keyring."))
+    else:
+        sys.exit(__doc__)
+
+
+main()

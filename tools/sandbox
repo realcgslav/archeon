@@ -1,0 +1,41 @@
+#!/bin/bash
+# Runs a command so that it can look, but change nothing. Archeon's gate wraps every command in this that isn't known to be harmless.
+#   sandbox home 'command'   sees the files (without passwords and keys), has no network
+#   sandbox net 'command'    has the internet, doesn't see the home folder
+mode=$1 cmd=$2
+[ $# = 2 ] && { [ "$mode" = home ] || [ "$mode" = net ]; } || { echo "usage: sandbox home|net 'command'" >&2; exit 2; }
+command -v bwrap > /dev/null || { echo "The sandbox needs bubblewrap, which isn't installed. The user can install it; archeon doctor says how." >&2; exit 127; }
+a=(--die-with-parent --new-session --unshare-user --unshare-pid --unshare-ipc --unshare-uts --unshare-cgroup-try
+   --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /var/tmp --tmpfs /run
+   --clearenv --setenv PATH "/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin:$HOME/.cargo/bin" --setenv HOME "$HOME" --setenv LANG "${LANG:-C.UTF-8}" --setenv TERM dumb)
+for v in XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME ARCHEON_STATE ARCHEON_MEMORY; do [ -n "${!v:-}" ] && a+=(--setenv "$v" "${!v}"); done
+[ "$PWD" = "${PWD#/tmp}" ] && [ "$PWD" = "${PWD#/run}" ] && where=$PWD || where=$HOME
+if [ "$mode" = net ]; then
+  for d in /home /var/home /mnt /media /srv "$HOME"; do [ -d "$d" ] && [ ! -L "$d" ] && a+=(--tmpfs "$d"); done
+  a+=(--chdir "$HOME")
+  for d in /run/systemd/resolve /run/NetworkManager/resolv.conf /run/resolvconf; do a+=(--ro-bind-try "$d" "$d"); done
+else
+  a+=(--unshare-net)
+  shopt -s nullglob dotglob
+  C=${XDG_CONFIG_HOME:-$HOME/.config} D=${XDG_DATA_HOME:-$HOME/.local/share} S=${XDG_STATE_HOME:-$HOME/.local/state} K=${XDG_CACHE_HOME:-$HOME/.cache}
+  # keys, sign-ins, browsers, mail, chats, wallets and what other AI agents keep; a link hides what it points to
+  for d in "$HOME"/.{ssh,gnupg,aws,azure,kube,docker,password-store,pki,mozilla,zen,thunderbird,claude,codex,gemini,copilot,pi,electrum,bitcoin,var/app} "$HOME"/snap \
+           "$C"/{archeon,pi,gh,glab-cli,hub,gcloud,rclone,op,sops,age,goa-1.0,evolution,mozilla,chromium,google-chrome*,BraveSoftware,microsoft-edge*,opera,vivaldi,zen,epiphany} \
+           "$C"/{discord,Slack,Signal,Element,spotify,1Password,Bitwarden,keepassxc,Claude*} \
+           "$D"/{keyrings,kwalletd,pi,evolution,epiphany,TelegramDesktop} "$S"/pi "$K"/{pi,evolution,zen,mozilla,chromium,google-chrome}; do
+    [ -d "$d" ] && a+=(--tmpfs "$(realpath "$d")")
+  done
+  for f in "$HOME"/.{bash_history,zsh_history,python_history,psql_history,mysql_history,node_repl_history,netrc,pgpass,my.cnf,git-credentials,npmrc,pypirc,vault-token,claude.json*,env,env.*} \
+           "$HOME"/.cargo/credentials* "$HOME"/.gem/credentials "$C"/git/credentials "$D"/fish/fish_history; do
+    [ -f "$f" ] && a+=(--ro-bind /dev/null "$(realpath "$f")")
+  done
+  # and the secrets of projects, wherever they lie in the home folder
+  while IFS= read -r -d '' f; do a+=(--ro-bind /dev/null "$f"); done < <(timeout 3 find -P "$(realpath "$HOME")" -maxdepth 6 \
+    \( -path "$(realpath "$HOME")/.*" -o -name node_modules -o -name target -o -name .git \) -prune \
+    -o -type f \( -name '.env' -o -name '.env.*' -o -name '*.pem' -o -name '*.key' -o -name '*.p12' -o -name '*.pfx' -o -name '*.kdbx' -o -name '*.jks' -o -name '*.keystore' -o -name 'id_rsa' -o -name 'id_ed25519' \) -print0 2> /dev/null)
+  a+=(--chdir "$where")
+fi
+timeout 90 bwrap "${a[@]}" bash -c "$cmd"
+code=$?
+[ $code -ne 0 ] && echo "(sandbox “$mode”, code $code: read only, $([ "$mode" = home ] && echo "no network" || echo "no home folder"). If this command really must change something, start it with the line: # CHANGE: what and why)" >&2
+exit $code

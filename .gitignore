@@ -1,0 +1,11 @@
+# secrets and local data never belong here
+token
+.env*
+*.key
+*.pem
+*.sqlite*
+# made by tools
+node_modules/
+__pycache__/
+gschemas.compiled
+.venv/

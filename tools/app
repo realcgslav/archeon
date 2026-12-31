@@ -1,0 +1,1000 @@
+#!/usr/bin/env python3
+"""Works inside other programs' windows, in the background: no window comes up, the pointer stays, the keyboard stays yours.
+
+list                                 windows: number, app, title
+tree W [--role R] [--find 'text'] [--all] [--limit N]    what the window shows; --all: also what is scrolled out of it
+shot W                               a picture of the window, also while others cover it
+press W 'name' [--role R] [--nth N]  a button, switch, tab, link or row, or one of the app's commands, e.g. page.save
+press W --menu 'File > Save'         takes an item of a menu
+type W 'text' [--field 'name'] [--nth N] [--replace]     adds to a field, or replaces what is in it
+set W 'name' VALUE                   a slider or a number
+scroll W up|down|top|bottom|'name' [--in 'list']
+key W KEY... [--field 'name']        Return, Escape, Tab, Down, ctrl+s; only a GTK 3 field takes Return in the background
+click W 'name'|X,Y [--double|--right]    the mouse, for what has no button of its own; X,Y in the window
+--final: for what can't be taken back (send, delete, pay)
+--may-disturb: the window may come to the front for a moment; key, click and some menus need it
+W: a number from the list, an app's name, or a piece of the title"""
+# Elements are named by what a person reads on them, several that fit come back as candidates, and every action says what
+# it changed and what was disturbed. These ideas come from Mario Zechner's pi-roam-computer-use (MIT); the code is our own.
+import json
+import re
+import sys
+import time
+
+from common import CONFIG, needs_session
+
+BUS = "io.github.realcgslav.Archeon"
+HANDS = BUS + ".Hands"
+
+ROLES = {
+    "button": "button", "push button": "button", "toggle button": "toggle", "switch": "switch", "toggle switch": "switch", "check box": "checkbox", "radio button": "radio",
+    "link": "link", "page tab": "tab", "menu item": "menu item", "check menu item": "menu item", "radio menu item": "menu item", "menu": "menu", "push button menu": "menu button",
+    "text": "field", "entry": "field", "terminal": "field", "password text": "password", "spin button": "number", "slider": "slider", "scroll bar": "scrollbar", "combo box": "choice",
+    "list item": "row", "table cell": "row", "table row": "row", "tree item": "row", "icon": "row",
+    "label": "text", "static": "text", "paragraph": "text", "heading": "heading", "status bar": "text", "caption": "text", "image": "image", "alert": "dialog", "dialog": "dialog",
+}  # fmt: skip
+PRESSABLE = {"button", "toggle", "switch", "checkbox", "radio", "link", "tab", "menu item", "menu", "menu button", "choice", "row", "image"}
+# An element's own way of being pressed, whatever its toolkit calls it, the best first
+PRESSES = ["click", "press", "activate", "toggle", "jump", "open", "check", "uncheck", "switch", "select", "dodefault", "show menu", "expand or collapse"]
+# What can't be taken back, on a button or in a menu. English and Polish: the apps of either
+FINAL = re.compile(
+    r"\b(send|submit|delet\w*|remov\w*|eras\w*|wip\w*|destroy\w*|trash|discard|overwrit\w*|format|reset|uninstall\w*|buy|purchas\w*|pay|payment|order|checkout|subscrib\w*|unsubscrib\w*|donat\w*|transfer|sign|publish\w*|post|reply|tweet|share|"
+    r"confirm\w*|approv\w*|accept|agree|authori[sz]\w*|log ?out|sign ?out|shut ?down|power ?off|restart|reboot|"
+    r"wyślij|wysyłaj|usuń|usuwaj|skasuj|kasuj|wyczyść|opróżnij|kosz\w*|odrzuć|nadpisz|sformatuj|kup|kupuję|zapłać|zapłacić|zamów|zamawiam|opłać|przelej|podpisz|opublikuj|publikuj|udostępnij|odpowiedz|potwierdź|potwierdzam|zatwierdź|"
+    r"akceptuj\w*|zgadzam|wyloguj|wyłącz komputer|uruchom ponownie|odinstaluj)\b", re.I)
+VAGUE = re.compile(r"^(ok|okay|yes|continue|proceed|apply|done|next|tak|dalej|kontynuuj|zastosuj|gotowe)\W*$", re.I)
+SECRET = re.compile(r"\b(pass(word|phrase|code)?|pin|cvv|cvc|security code|card number|secret|hasło|numer karty)\b", re.I)
+BULLETS = re.compile(r"^[\u25cf\u2022*\u2731]+$")
+MOST = 6000
+
+
+class Fail(Exception):
+    pass
+
+
+def words(text):
+    """Text as a person compares it: no case, one kind of dots, no invisible signs."""
+    return " ".join(re.sub(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", text or "").replace("…", "...").lower().split())
+
+
+def short(text, most=80):
+    text = " ".join((text or "").split())
+    return text if len(text) <= most else text[: most - 1] + "…"
+
+
+# ---- the desktop's half: gnome/hands.js
+
+
+def desk(*args):
+    from gi.repository import Gio, GLib
+
+    try:
+        token = (CONFIG / "token").read_text().strip()
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        said = bus.call_sync(BUS, "/" + HANDS.replace(".", "/"), HANDS, "Do", GLib.Variant("(sas)", (token, [str(a) for a in args])), None, 0, 8000, None).unpack()[0]
+    except (OSError, GLib.Error) as error:
+        raise Fail(f"Archeon on the desktop doesn't answer: {error}") from None
+    said = json.loads(said)
+    if "failed" in said:
+        raise Fail(said["failed"])
+    return said
+
+
+def window(what, act=False):
+    """The window W names, if he may look into it, and with `act`, use it."""
+    found = desk("find", what)
+    win = found.get("window")
+    if not win:
+        raise Fail(f"no open window fits '{what}'. See archeon app list.")
+    if win["blind"]:
+        raise Fail(f"{win['app']} is off limits: its owner doesn't want Archeon to look into it.")
+    if act and win["never"]:
+        raise Fail("Archeon doesn't type into terminals: run the command itself." if win["never"] == "terminal" else "Archeon doesn't change the settings of extensions: his own are among them.")
+    if act and win["browser"] and not found["browsers"]:
+        raise Fail(f"{win['app']} is a browser: Archeon only looks at those, until 'May press and type in browsers' is switched on in his settings.")
+    return win
+
+
+# ---- reading an app
+
+
+def quiet(ask, other=None):
+    """An app may close a window or hang while it is asked: that costs one answer, not the whole reading."""
+    try:
+        return ask()
+    except Exception:  # noqa: BLE001
+        return other
+
+
+class Element:
+    """What one element says of itself, read once."""
+
+    def __init__(self, node, parent, origin):
+        self.node, self.parent, self.menu = node, parent, False
+        self.raw = quiet(node.get_role_name, "") or ""
+        self.role = ROLES.get(self.raw, self.raw)
+        states = quiet(node.get_state_set)
+        has = (lambda s: states.contains(s)) if states else (lambda s: False)
+        self.showing, self.focused, self.editable = has(S.SHOWING), has(S.FOCUSED), has(S.EDITABLE)
+        self.off = not (has(S.SENSITIVE) or has(S.ENABLED))
+        self.faces = quiet(node.get_interfaces, []) or []
+        self.name = (quiet(node.get_name, "") or "").strip()
+        self.label = self.name
+        about = quiet(node.get_attributes, {}) or {} if self.role in ("field", "password", "number", "choice", "slider") and not self.name else {}
+        self.label = self.label or about.get("placeholder-text", "") or ((quiet(node.get_description, "") or "").strip() if self.role in PRESSABLE | {"field", "number", "slider"} else "")
+        if self.role == "choice" and self.name:
+            # what it is set to is its name, what it is for only its description
+            about = (quiet(node.get_description, "") or "").strip()
+            self.label, self.set = about or self.name, self.name if about else ""
+        self.actions = []
+        if "Action" in self.faces and self.role not in ("text", "heading"):
+            for i in range(quiet(node.get_n_actions, 0) or 0):
+                self.actions.append(quiet(lambda i=i: node.get_action_name(i), "") or "")
+        self.states = []
+        if has(S.CHECKED) or self.role in ("toggle", "switch") and has(S.PRESSED):
+            self.states.append("on")
+        elif self.role in ("switch", "checkbox", "radio"):
+            self.states.append("off")
+        if self.role in ("row", "tab") and has(S.SELECTED):
+            self.states.append("selected")
+        if has(S.EXPANDED):
+            self.states.append("open")
+        self.value = getattr(self, "set", "")
+        if self.role in ("field", "text", "heading") and "Text" in self.faces or self.role == "field":
+            self.value = quiet(lambda: Atspi.Text.get_text(node, 0, -1), "") or ""
+            self.value = self.value.replace("\ufffc", "")
+        if self.role == "field" and (BULLETS.match(self.value) or SECRET.search(self.label)):
+            self.role = "password"
+        if self.role == "password":
+            self.value = ""
+        if self.role == "slider" and re.fullmatch(r"-?[\d.,]+ ?%?", self.label):
+            self.label = ""
+        if self.role in ("slider", "number", "scrollbar") and "Value" in self.faces:
+            self.value = f"{quiet(node.get_current_value, 0):g}"
+        # Qt and a GTK row in a list have no press of their own: the list picks them
+        if self.role in ("button", "text") and parent is not None and "Selection" in parent.faces and not self.actions and parent.raw.startswith(("list", "table", "tree")):
+            self.role = "row"
+        box = quiet(lambda: node.get_extents(Atspi.CoordType.WINDOW)) if "Component" in self.faces else None
+        self.box = (box.x - origin[0], box.y - origin[1], box.width, box.height) if box and 0 < box.width < 30000 and -30000 < box.x < 30000 else None
+
+    @property
+    def editable_text(self):
+        return "EditableText" in self.faces and self.editable
+
+    def way(self):
+        """Its best action: (number, name), or None."""
+        low = [a.lower() for a in self.actions]
+        return next(((low.index(p), p) for p in PRESSES if p in low), None)
+
+    def key(self):
+        return (self.role, self.label, self.value, tuple(self.states), self.off)
+
+    def says(self, where=False):
+        text = self.role
+        if self.label or self.role not in ("text", "heading"):
+            text += f' "{short(self.label)}"'
+        if self.value and words(self.value) != words(self.label):
+            most = 600 if self.role == "field" else 200
+            text += f" = {short(self.value, most) if self.role != 'text' else chr(34) + short(self.value, most) + chr(34)}"
+            if len(self.value) > most:
+                text += f" ({len(self.value)} characters)"
+        states = self.states + (["disabled"] if self.off and self.role in PRESSABLE | {"field", "number", "slider"} else []) + (["here goes the typing"] if self.focused and self.role == "field" else [])
+        if states:
+            text += f" ({', '.join(states)})"
+        if where and self.box:
+            text += f" at {self.box[0]},{self.box[1]} {self.box[2]}x{self.box[3]}"
+        return text
+
+
+class View:
+    """One reading of a window."""
+
+    def __init__(self, win, every=False, seconds=6.0):
+        self.win = win
+        self.frame, self.kit = frame_of(win)
+        self.commands = [c for c in (quiet(lambda i=i: self.frame.get_action_name(i), "") for i in range(quiet(self.frame.get_n_actions, 0) or 0)) if c and "." in c and not c.startswith(("default.", "clipboard."))] if "Action" in (quiet(self.frame.get_interfaces, []) or []) else []
+        # Some toolkits count from the window's edge, some from its shadow's
+        box = quiet(lambda: self.frame.get_extents(Atspi.CoordType.WINDOW))
+        f, b = win["frame"], win["buffer"]
+        self.origin = (f[0] - b[0], f[1] - b[1]) if box and (box.width, box.height) == (b[2], b[3]) != (f[2], f[3]) else (0, 0)
+        if box and (box.width, box.height) == (f[2], f[3]) and 0 < box.x < 100 and 0 < box.y < 100:
+            self.origin = (box.x, box.y)
+        if self.kit == "Qt" and box and 0 <= f[2] - box.width < 40 and 0 < f[3] - box.height < 80:
+            # Qt counts from below the title bar it draws itself
+            side = (f[2] - box.width) // 2
+            self.origin = (-side, -(f[3] - box.height - side))
+        self.every = every
+        # Firefox and Chromium call everything in a covered window hidden until they are told to draw again
+        for _ in range(8):
+            self.found, self.outside, self.cut, self.lists = [], 0, False, []
+            self.until, self.seen = time.monotonic() + seconds, 0
+            self._walk(self.frame, None, 0, False)
+            if self.kit not in ("Gecko", "Chromium") or any(e.role not in ("menu", "menu item") and e.label for e in self.found):
+                break
+            time.sleep(0.2)
+
+    def _walk(self, node, parent, depth, menu):
+        """Puts what is worth saying into `found`, and answers the texts right inside, for a parent without a name."""
+        self.seen += 1
+        if self.seen > MOST or depth > 100 or time.monotonic() > self.until:
+            self.cut = True
+            return []
+        e = Element(node, parent, self.origin)
+        e.menu = menu
+        # An unopened menu is there and can be used all the same
+        inside = menu or e.role in ("menu", "menu item") or e.raw in ("menu bar", "popup menu")
+        if not e.showing and depth and not inside:
+            return []
+        if e.box and not menu and depth and e.showing and not self.every:
+            x, y, w, h = e.box
+            if h > 0 and (x + w <= 0 or y + h <= 0 or x >= self.win["frame"][2] or y >= self.win["frame"][3]):
+                self.outside += 1
+                return []
+        if "Selection" in e.faces:
+            self.lists.append(e)
+        at = len(self.found)
+        said = e.role in PRESSABLE and (e.role != "image" or e.way()) and (e.raw not in ("menu", "popup menu") or e.label) or e.role in ("field", "password", "number", "slider", "scrollbar", "dialog") or e.role in ("text", "heading") and (e.label or e.value)
+        if said:
+            self.found.append(e)
+        texts, count = [], quiet(node.get_child_count, 0) or 0
+        away = 0
+        for i in range(min(count, 2000)):
+            before = self.outside
+            child = quiet(lambda i=i: node.get_child_at_index(i))
+            if child is None:
+                continue
+            texts += self._walk(child, e, depth + 1, inside)
+            # a long list goes on far below what is seen
+            away = away + 1 if self.outside > before else 0
+            if away > 25 and count > 60:
+                self.outside += count - i - 1
+                break
+        if e.role in ("text", "heading"):
+            return [e.label or e.value]
+        if said and e.role in PRESSABLE | {"field", "number", "slider"}:
+            if not e.label and texts and e.role in PRESSABLE:
+                e.label = " ".join(dict.fromkeys(texts[:6]))
+            inner = self.found[at + 1 :]
+            # what is written on it is its name already
+            own = {words(e.label), words(e.value), *(words(t) for t in texts[:6])}
+            keep = [q for q in inner if q.role not in ("text", "heading", "image") or q.way() and q.role == "image" or words(q.label or q.value) not in own]
+            same = [q for q in keep if q.role in ("toggle", "button") and q.box and e.box and abs(q.box[0] - e.box[0]) < 3]
+            if e.role in ("button", "choice") and not e.way() and len(same) == 1 and e.role != "row":
+                # GTK 4 puts a button into a button: a menu opens from it
+                q = same[0]
+                e.actions, e.node, e.press = q.actions, q.node, True
+                e.role = "menu button" if e.role == "button" else e.role
+                keep = [k for k in keep if k is not q]
+            self.found[at + 1 :] = keep
+            return []
+        return texts if e.role not in ("dialog",) else []
+
+    def text(self):
+        return " ".join(e.label or e.value for e in self.found if e.role in ("text", "heading"))
+
+
+def apps():
+    top = Atspi.get_desktop(0)
+    for i in range(quiet(top.get_child_count, 0) or 0):
+        app = quiet(lambda i=i: top.get_child_at_index(i))
+        if app is not None:
+            yield app
+
+
+def frame_of(win):
+    """The accessible window of one on the screen: of the same process, or a sandbox's helper, with the same title and size."""
+    size = [tuple(win[k][2:]) for k in ("frame", "buffer")]
+    best, mine = [], 0
+    for app in apps():
+        same = quiet(app.get_process_id, 0) == win["pid"]
+        helper = not same and proxy(quiet(app.get_process_id, 0))
+        if not same and not helper:
+            continue
+        for i in range(quiet(app.get_child_count, 0) or 0):
+            frame = quiet(lambda i=i: app.get_child_at_index(i))
+            if frame is None:
+                continue
+            named = (quiet(frame.get_name, "") or "") == win["title"]
+            box = quiet(lambda: frame.get_extents(Atspi.CoordType.WINDOW))
+            sized = bool(box) and (box.width, box.height) in size
+            active = bool(quiet(lambda: frame.get_state_set().contains(S.ACTIVE)))
+            if same and quiet(lambda: frame.get_state_set().contains(S.SHOWING), True) or helper and named and sized:
+                mine += same
+                best.append((named * 4 + sized * 2 + (active == win["front"]), frame, quiet(app.get_toolkit_name, "") or ""))
+    if not best:
+        raise Fail(f"{win['app']} doesn't say what is in this window, so nothing in it can be read or pressed. archeon app shot works. "
+                   "Qt programs, Electron and browsers say it only with the desktop's accessibility switched on, Electron often only when started with --force-renderer-accessibility.")  # fmt: skip
+    best.sort(key=lambda b: -b[0])
+    if len(best) > 1 and (best[0][0] == best[1][0] or best[0][0] < 2):
+        raise Fail(f"{win['app']} has several windows that look the same from here: '{win['title']}'. Nothing was done.")
+    return best[0][1], best[0][2]
+
+
+def proxy(pid):
+    """Flatpak's helper speaks for the app in the sandbox."""
+    try:
+        with open(f"/proc/{pid}/comm") as f:
+            return f.read().strip() == "xdg-dbus-proxy"
+    except OSError:
+        return False
+
+
+def fits(found, name):
+    """The same name before one that starts with it before one that holds it."""
+    want = words(name)
+    for fit in (lambda s: s == want, lambda s: s.startswith(want), lambda s: want in s):
+        hits = [e for e in found if want and fit(words(e.label))]
+        if hits:
+            return hits
+    return []
+
+
+def candidates(hits, more=""):
+    lines = "\n".join(f"  {i}. {e.says(True)}{near(e)}" for i, e in enumerate(hits[:12], 1))
+    return f"{len(hits)} fit{more}. Add --nth N:\n{lines}"
+
+
+def near(e):
+    up = e.parent
+    while up is not None:
+        if up.name and up.raw not in ("frame", "application", "window") and up.role not in PRESSABLE:
+            return f', in "{short(up.name, 40)}"'
+        up = up.parent
+    return ""
+
+
+def one(hits, nth, what):
+    if nth:
+        if not nth.isdigit() or not 0 < int(nth) <= len(hits):
+            raise Fail(f"there is no --nth {nth}: {len(hits)} fit{' ' + what if what else ''}.")
+        return hits[int(nth) - 1]
+    if len(hits) > 1:
+        raise Fail(candidates(hits, f" {what}"))
+    return hits[0]
+
+
+# ---- acting
+
+
+def final(e, said, view, opts):
+    """What can't be taken back must be named so in the command itself, for the person who is asked reads only that."""
+    if opts["final"] or FINAL.search(said):
+        return
+    risky = FINAL.search(e) if isinstance(e, str) else FINAL.search(f"{e.label} {e.name}")
+    if not risky and not isinstance(e, str) and VAGUE.match(e.label or ""):
+        # only what the dialog itself says: an editor behind it may hold any word
+        box = e.parent
+        while box is not None and box.role != "dialog":
+            box = box.parent
+        texts = [q.label or q.value for q in view.found if q.role in ("text", "heading")] if box is not None or len(view.found) < 14 else []
+        risky = FINAL.search(" ".join(texts))
+    if risky:
+        name = e if isinstance(e, str) else e.label
+        raise Fail(f"'{short(name)}' may not be possible to take back ({risky[0]}). Nothing was done. If that is what was asked for, run it again with --final and the full name.")
+
+
+def surroundings():
+    return desk("around")
+
+
+class Act:
+    """Around every action: what was in front before, what is after, what changed in the window."""
+
+    def __init__(self, win, view, opts):
+        self.win, self.view, self.opts = win, view, opts
+        self.before = desk("begin", win["id"])
+        self.known = {w["id"] for w in desk("list")["windows"]}
+        self.fronted = False
+        Act.now = self
+
+    @property
+    def in_front(self):
+        return self.before["front"] == self.win["id"]
+
+    def may(self, what):
+        if not self.in_front and not self.opts["may-disturb"]:
+            raise Fail(f"{what} doesn't work in the background. Nothing was done. With --may-disturb {self.win['app']} comes to the front for a moment.")
+
+    def front(self):
+        if not self.in_front:
+            self.fronted = True
+            desk("front", self.win["id"])
+
+    def back(self):
+        """After something went wrong halfway: no menu left open, and what was in front is in front again."""
+        if self.fronted:
+            self.restore()
+
+    def restore(self):
+        until = time.monotonic() + 4
+        while time.monotonic() < until:
+            now = surroundings()
+            if now["menu"] and not self.before["menu"]:
+                quiet(lambda: desk("key", self.win["id"], "Escape"))
+                time.sleep(0.15)
+            elif not self.before["front"] or now["front"] == self.before["front"]:
+                return True
+            else:
+                quiet(lambda: desk("front", self.before["front"]))
+        return False
+
+    def poke(self, e):
+        """The show: he jumps to the button. Half a second at most, and nothing depends on it."""
+        if not e.box:
+            return
+        f, (x, y, w, h) = self.win["frame"], e.box
+        try:
+            time.sleep(min(0.6, desk("poke", self.win["id"], f[0] + x + min(w / 2, 60), f[1] + y + h / 2)["ms"] / 1000))
+        except Fail:
+            pass
+
+    def settle(self):
+        """The window as it is once something has changed: in it, in its title, or a window more. None: it is gone."""
+        old, start, limit = [e.key() for e in self.view.found], time.monotonic(), 0
+        while True:
+            try:
+                fresh = View(self.win, every=True, seconds=6.0)
+            except Fail:
+                fresh = None
+            there = {w["id"]: w["title"] for w in desk("list")["windows"]}
+            # how long one look takes says how slow everything is right now
+            limit = limit or min(6, 1.5 + 8 * (time.monotonic() - start))
+            if not fresh or [e.key() for e in fresh.found] != old or set(there) - self.known or there.get(self.win["id"]) != self.win["title"]:
+                # it may not be all yet
+                time.sleep(0.25)
+                return quiet(lambda: View(self.win, every=True, seconds=6.0), fresh)
+            if time.monotonic() - start > limit:
+                return fresh
+            time.sleep(0.1)
+
+    def done(self, did, wait=0.2):
+        time.sleep(wait)
+        # a slow computer or app: until something is to be seen, but not for ever
+        fresh = self.settle()
+        took = desk("end")["took"]
+        now = surroundings()
+        lines = [did]
+        other = [w for w in desk("list")["windows"] if w["id"] not in self.known]
+        for w in other:
+            lines.append(f"A window opened: {w['id']} {w['app']}{': ' + short(w['title']) if w['title'] else ''}")
+        back = self.before["front"]
+        if now["front"] != back and back and (self.fronted or now["front"] in {self.win["id"], *(w["id"] for w in other)}):
+            # what was in front is in front again
+            if not self.restore():
+                lines.append("Something else is in front now than before.")
+            elif not self.fronted:
+                took = 1
+            now = surroundings()
+        if took and not self.fronted:
+            lines.append("It came to the front by itself; what was there before is back in front.")
+        if now["menu"] and not self.before["menu"]:
+            lines.append("A menu is open and has the keyboard.")
+        if not fresh:
+            still = any(w["id"] == self.win["id"] for w in desk("list")["windows"])
+            return "\n".join(lines + ["" if still else "The window has closed."]).strip()
+        old, new = [e.key() for e in self.view.found], [e.key() for e in fresh.found]
+        came = [e for e in fresh.found if e.key() not in old and e.role != "scrollbar"]
+        went = [e for e in self.view.found if e.key() not in new and e.role not in ("scrollbar", "text")]
+        lines += [f"+ {e.says()}" for e in came[:10]] + ([f"+ {len(came) - 10} more, see tree"] if len(came) > 10 else [])
+        lines += [f"- {e.says()}" for e in went[:5]] + ([f"- {len(went) - 5} more"] if len(went) > 5 else [])
+        title = next((w["title"] for w in desk("list")["windows"] if w["id"] == self.win["id"]), None)
+        if title is not None and title != self.win["title"]:
+            lines.append(f"The title is now: {short(title)}")
+        if len(lines) == 1:
+            lines.append("Nothing in the window changed that can be seen from here. Check with tree or shot before you say it worked.")
+        return "\n".join(lines)
+
+
+def do(e, view):
+    """Presses an element in the app itself."""
+    if e.off:
+        raise Fail(f"{e.says()} is disabled.")
+    up = e.parent
+    if e.role == "row" and up is not None and "Selection" in up.faces:
+        if quiet(lambda: up.node.select_child(e.node.get_index_in_parent())):
+            return "Selected"
+    way = e.way()
+    if not way:
+        raise Fail(f"{e.says()} can't be pressed in the background: the app offers no way. click --may-disturb does it with the mouse.")
+    if not quiet(lambda: e.node.do_action(way[0])):
+        raise Fail(f"{e.says()} took no press.")
+    return "Pressed"
+
+
+def command(view, name):
+    """The app's own command for a name: page.save, or save, or Save As…"""
+    want = words(name)
+    dashed = re.sub(r"[^\w.]+", "-", want.replace("...", "")).strip("-")
+    hits = [c for c in view.commands if c.lower() == want] or [c for c in view.commands if c.split(".", 1)[1].lower() == dashed]
+    return hits[0] if len(hits) == 1 else None
+
+
+def run_command(act, view, name, said, opts):
+    final(name.replace("-", " ").replace(".", " "), said, view, opts)
+    index = next(i for i in range(view.frame.get_n_actions()) if view.frame.get_action_name(i) == name)
+    if not quiet(lambda: view.frame.do_action(index)):
+        raise Fail(f"{view.win['app']} didn't take the command {name}.")
+    return act.done(f"{view.win['app']} did its command {name}.")
+
+
+def press(win, name, opts):
+    if opts["menu"]:
+        return menu(win, name, opts)
+    if not name:
+        raise Fail("name what to press.")
+    view = View(win, every=True)
+    hits = [e for e in fits([e for e in view.found if e.role in PRESSABLE and wanted(e, opts["role"]) and not e.menu], name)]
+    act = Act(win, view, opts)
+    if not hits:
+        found = command(view, name)
+        if found:
+            return run_command(act, view, found, name, opts)
+        hits = fits([e for e in view.found if e.menu and e.role == "menu item"], name)
+    if not hits:
+        field = fits([e for e in view.found if e.role in ("field", "password", "number", "slider")], name)
+        raise Fail(f'"{name}" is a {field[0].role}: use type or set.' if field else nothing(view, name))
+    e = one(hits, opts["nth"], f'"{name}"')
+    final(e, name, view, opts)
+    if opens(e, view) and not act.in_front:
+        raise Fail(f"{e.says()} opens a menu, and a menu takes the keyboard. Use --menu '{e.label} > item': many items work without opening it.")
+    act.poke(e)
+    did = do(e, view)
+    return act.done(f"{did} {e.says()} in {win['app']}." + (" That only selects it; opening it needs a command or click --double --may-disturb." if did == "Selected" else ""))
+
+
+def opens(e, view):
+    """Whether pressing it opens a menu in a window of its own, which has the keyboard until it closes. Pages and Electron draw theirs inside."""
+    return e.role in ("menu button", "choice", "menu") and view.kit.lower() in ("gtk", "qt")
+
+
+def nothing(view, name):
+    near_by = [e.label for e in view.found if e.role in PRESSABLE and e.label and not e.menu]
+    return f'nothing here is called "{name}". There are: {", ".join(dict.fromkeys(short(n, 30) for n in near_by[:40])) or "no buttons"}.' + (f" Commands: {', '.join(view.commands[:60])}." if view.commands else "")
+
+
+def menu(win, name, opts):
+    path = [p.strip() for p in opts["menu"].split(">") if p.strip()]
+    if name:
+        path.insert(0, name)
+    if len(path) < 1:
+        raise Fail("name the menu and the item: --menu 'File > Save'.")
+    said, item = " ".join(path), path[-1]
+    view = View(win, every=True)
+    act = Act(win, view, opts)
+
+    # 1. A menu bar says what is in it without being opened
+    def leads(e):
+        ups, up = [], e.parent
+        while up is not None:
+            if up.role in ("menu", "menu item") and up.name:
+                ups.append(words(up.name))
+            up = up.parent
+        return all(any(words(p) in u for u in ups) for p in path[:-1])
+
+    hits = [e for e in fits([e for e in view.found if e.menu and e.role == "menu item"], item) if leads(e)]
+    if hits:
+        e = one(hits, opts["nth"], f'"{item}"')
+        final(e, said, view, opts)
+        do(e, view)
+        return act.done(f'Took "{" > ".join(path)}" in {win["app"]}.')
+    # 2. GTK 4 apps have most of a menu's items as commands
+    found = command(view, item)
+    if found:
+        return run_command(act, view, found, said, opts)
+    if len(path) < 2:
+        raise Fail(nothing(view, item))
+    # 3. Open it, take the item, and it closes
+    first = one(fits([e for e in view.found if e.role in ("menu button", "choice", "menu", "menu item", "button", "toggle")], path[0]) or [None], opts["nth"], f'"{path[0]}"')
+    if first is None:
+        raise Fail(nothing(view, path[0]))
+    final(item, said, view, opts)
+    loud = opens(first, view)
+    if loud:
+        act.may(f'Opening the menu "{first.label}"')
+    if loud:
+        act.front()
+        act.poke(first)
+        open_menu(win, first)
+        if first.role == "choice" and len(path) == 2:
+            return choose(act, view, first, path[1])
+    else:
+        act.poke(first)
+        do(first, view)
+    level = first
+    try:
+        for step in path[1:]:
+            # an empty menu is one that is still opening: a slow computer gets time for it
+            began, hits, there = time.monotonic(), [], []
+            while not hits and time.monotonic() - began < (2.5 if there else 9):
+                time.sleep(0.03)
+                now = View(win, every=True, seconds=6.0)
+                old = {e.key() for e in view.found}
+                hits = [e for e in fits([e for e in now.found if e.role in ("menu item", "row", "radio", "checkbox", "button", "toggle")], step) if step == path[-1] and len(path) == 2 and e.key() not in old or e.key() not in old]
+                there = [short(e.label, 30) for e in now.found if e.role in ("menu item", "row") and e.key() not in old and e.label]
+            if not hits:
+                raise Fail(f'there is no "{step}" in it. There are: {", ".join(there[:30]) or "none"}.')
+            level = one(hits, "", f'"{step}"')
+            final(level, said, now, opts)
+            do(level, now)
+            view_before, view = view, now
+    except Fail:
+        # an open menu keeps the keyboard: never leave one behind
+        if not loud:
+            quiet(lambda: do(first, view))
+        raise
+    act.view = view_before if len(path) == 2 else act.view
+    return act.done(f'Took "{" > ".join(path)}" in {win["app"]}.')
+
+
+def open_menu(win, e):
+    """With the mouse: Wayland lets a menu stay open only right after a real click or key in its window."""
+    if e.off:
+        raise Fail(f"{e.says()} is disabled.")
+    if not e.box or not 0 <= e.box[1] + e.box[3] / 2 < win["frame"][3]:
+        raise Fail(f"{e.says()} is scrolled out of the window: scroll to it first.")
+    for _ in range(2):
+        desk("click", win["id"], win["frame"][0] + e.box[0] + e.box[2] / 2, win["frame"][1] + e.box[1] + e.box[3] / 2)
+        # a second click would shut one that is only slow
+        until = time.monotonic() + 3
+        while time.monotonic() < until:
+            if surroundings()["menu"]:
+                return
+            time.sleep(0.04)
+    raise Fail(f"{e.says()} didn't open.")
+
+
+def inside(node, depth=0):
+    """The choices of a closed list, where the toolkit tells them."""
+    out = []
+    for i in range(min(quiet(node.get_child_count, 0) or 0, 200)):
+        child = quiet(lambda i=i: node.get_child_at_index(i))
+        if child is None:
+            continue
+        if ROLES.get(quiet(child.get_role_name, "")) in ("row", "menu item"):
+            out.append((quiet(child.get_name, "") or "").strip())
+        elif depth < 4:
+            out += inside(child, depth + 1)
+    return out
+
+
+def choose(act, view, e, item):
+    """An open drop-down list takes its choice only from the keyboard: go there with the arrows, then Return."""
+    names = [n for n in inside(e.node) if n]
+    seen = [q.key() for q in view.found]
+    until = time.monotonic() + 8
+    while not names and time.monotonic() < until:
+        time.sleep(0.05)
+        names = [q.label for q in View(act.win, every=True, seconds=6.0).found if q.role in ("row", "menu item") and q.key() not in seen]
+    for fit in (lambda n: n == words(item), lambda n: n.startswith(words(item))):
+        hits = [i for i, n in enumerate(names) if fit(words(n))]
+        if hits:
+            break
+    if len(hits) != 1:
+        raise Fail(f'"{e.label}" has {len(hits) or "no"} "{item}". There are: {", ".join(short(n, 30) for n in names[:30])}.')
+    chosen = names[hits[0]]
+    desk("key", act.win["id"], "Home", *["Down"] * hits[0], "Return")
+    until = time.monotonic() + 2.5
+    while True:
+        time.sleep(0.15)
+        fresh = [q for q in View(act.win, every=True).found if q.role == "choice" and q.box == e.box]
+        if not fresh or words(fresh[0].value or fresh[0].label) == words(chosen) or time.monotonic() > until:
+            break
+    if fresh and words(fresh[0].value or fresh[0].label) != words(chosen):
+        raise Fail(f'it did not take "{chosen}": it is at "{fresh[0].value or fresh[0].label}".')
+    return act.done(f'Chose "{chosen}" for "{e.label}" in {act.win["app"]}.', 0.4)
+
+
+def wanted(e, role):
+    return not role or words(role) in (e.role, e.raw)
+
+
+def field_of(view, opts, any_role=False):
+    fields = [e for e in view.found if e.role in ("field", "password") and (e.editable_text or any_role or e.role == "password")]
+    if opts["field"]:
+        hits = fits(fields, opts["field"]) or fits(fields, opts["field"].strip("\"'"))
+        if not hits:
+            raise Fail(f'no field is called "{opts["field"]}". There are: {", ".join(e.says() for e in fields[:12]) or "none that take text"}.')
+        e = one(hits, opts["nth"], f'"{opts["field"]}"')
+    else:
+        open_ = [e for e in fields if e.role == "field" and not e.off]
+        here = [e for e in open_ if e.focused]
+        if not open_:
+            raise Fail("no field here takes text from outside." + (" The app shows fields that take only keys: key --may-disturb." if any(e.role == "field" for e in view.found) or view.kit in ("Chromium",) else ""))
+        e = here[0] if here and not opts["nth"] else one(open_, opts["nth"], "(fields)")
+    if e.role == "password":
+        raise Fail("that is a password field. Archeon never reads or fills those.")
+    if e.off:
+        raise Fail(f"{e.says()} is disabled.")
+    return e
+
+
+def read(e):
+    return (quiet(lambda: Atspi.Text.get_text(e.node, 0, -1), "") or "").replace("\ufffc", "")
+
+
+def type_(win, text, opts):
+    view = View(win, every=True)
+    e = field_of(view, opts)
+    act = Act(win, view, opts)
+    act.poke(e)
+    before = "" if opts["replace"] else read(e)
+    want = before + text
+    # Its place counts signs, its length bytes in one toolkit and signs in another: what arrived is what counts
+    ok = quiet(lambda: e.node.set_text_contents(text) if opts["replace"] else e.node.insert_text(len(before), text, len(text.encode())))
+    if not arrived(e, want):
+        ok = quiet(lambda: e.node.set_text_contents(want))
+        if not arrived(e, want):
+            now = read(e)
+            raise Fail(f"the text did not arrive as given. The field now holds: {short(now, 300) or 'nothing'}" + ("" if ok else " (it takes no text from outside)"))
+    name = f' into "{short(e.label)}"' if e.label else ""
+    return act.done(f"{'Replaced the text' if opts['replace'] else 'Typed'}{name} in {win['app']}; it is there.", 0.1)
+
+
+def arrived(e, want, seconds=2.0):
+    until = time.monotonic() + seconds
+    while True:
+        # a text view may keep a line end of its own
+        if read(e).rstrip("\n") == want.rstrip("\n"):
+            return True
+        if time.monotonic() > until:
+            return False
+        time.sleep(0.03)
+
+
+def set_(win, name, value, opts):
+    try:
+        value = float(value.replace(",", "."))
+    except ValueError:
+        raise Fail(f"'{value}' is no number.") from None
+    view = View(win, every=True)
+    able = [e for e in view.found if e.role in ("slider", "number") and "Value" in e.faces]
+    hits = fits(able, name)
+    if not hits:
+        if name or not able:
+            raise Fail(f'no slider or number is called "{name}". There are: {", ".join(e.says() for e in able[:12]) or "none"}. For one without a name give an empty name.')
+        hits = [e for e in able if not e.label] or able
+    e = one(hits, opts["nth"], f'"{name}"')
+    if e.off:
+        raise Fail(f"{e.says()} is disabled.")
+    low, high = quiet(e.node.get_minimum_value, value), quiet(e.node.get_maximum_value, value)
+    if not low <= value <= high:
+        raise Fail(f"{e.says()} goes from {low:g} to {high:g}.")
+    act = Act(win, view, opts)
+    act.poke(e)
+    quiet(lambda: e.node.set_current_value(value))
+    time.sleep(0.1)
+    now = quiet(e.node.get_current_value, None)
+    if now is None or abs(now - value) > max(1e-6, (high - low) / 100):
+        raise Fail(f"{e.says()} did not take {value:g}; it is at {now}.")
+    return act.done(f'Set "{short(e.label)}" to {now:g} in {win["app"]}.')
+
+
+def scroll(win, where, opts):
+    view = View(win, every=True)
+    if where in ("up", "down", "top", "bottom"):
+        bars = [e for e in view.found if e.role == "scrollbar" and e.box and e.box[3] > e.box[2] and quiet(e.node.get_maximum_value, 0) > quiet(e.node.get_minimum_value, 0)]
+        if opts["in"]:
+            inside = [e for e in view.found + view.lists if words(opts["in"]) in words(e.name)]
+            bars = [b for b in bars if any(b.parent is up for e in inside for up in ups(e))]
+        if not bars:
+            raise Fail("nothing here scrolls that says so. Name an element to bring it into view, or read it all with tree --all.")
+        bar = max(bars, key=lambda b: b.box[3])
+        now, low, high = bar.node.get_current_value(), bar.node.get_minimum_value(), bar.node.get_maximum_value()
+        page = bar.box[3] * 0.85 if view.kit.lower() == "gtk" else (high - low) / 5
+        to = {"up": now - page, "down": now + page, "top": low, "bottom": high}[where]
+        # GTK counts the page that is shown in, and stops where the end is in view
+        bar.node.set_current_value(max(low, min(high, to)))
+        time.sleep(0.1)
+        after = bar.node.get_current_value()
+        return "It is at the end already." if abs(after - now) < 1 else f"Scrolled {where} in {win['app']}: at {after:g} of {high:g}."
+    hits = fits(view.found, where)
+    if not hits:
+        raise Fail(nothing(view, where))
+    e = one(hits, opts["nth"], f'"{where}"')
+    if quiet(lambda: e.node.scroll_to(Atspi.ScrollType.ANYWHERE)):
+        return f"Brought {e.says()} into view."
+    bar = next((b for b in view.found if b.role == "scrollbar" and b.box and b.box[3] > b.box[2] and any(b.parent is up for up in ups(e))), None)
+    if not bar or not e.box:
+        raise Fail(f"{win['app']} can't bring {e.says()} into view from outside.")
+    bar.node.set_current_value(max(0, bar.node.get_current_value() + e.box[1] - bar.box[1] - bar.box[3] / 3))
+    return f"Brought {e.says()} into view."
+
+
+def ups(e):
+    while e is not None:
+        yield e
+        e = e.parent
+
+
+def key(win, keys, opts):
+    if not keys:
+        raise Fail("name a key: Return, Escape, Tab, Down, ctrl+s.")
+    view = quiet(lambda: View(win, every=True)) if not (opts["field"] or opts["nth"]) else View(win, every=True)
+    act = Act(win, view, opts) if view else None
+    enter = len(keys) == 1 and words(keys[0]) in ("return", "enter")
+    if view and (opts["field"] or opts["nth"] or enter and any(e.focused and e.role == "field" for e in view.found)):
+        e = field_of(view, opts, True)
+        # Return in a one-line field of GTK 3 is an action of the field; GTK 4 has it too, but nothing comes of it
+        way = next((i for i, a in enumerate(e.actions) if a == "activate"), None)
+        if enter and way is not None and view.kit == "gtk" and quiet(lambda: e.node.do_action(way)):
+            return act.done(f'Pressed Return in "{short(e.label)}" of {win["app"]}.')
+        act.may("A key")
+        act.front()
+        if not e.focused and not quiet(e.node.grab_focus):
+            box = e.box
+            if not box or not 0 <= box[1] < win["frame"][3] - 5:
+                raise Fail(f"{e.says()} can't be given the keyboard where it is: scroll to it first.")
+            desk("click", win["id"], win["frame"][0] + box[0] + min(box[2] / 2, 40), win["frame"][1] + box[1] + min(box[3] / 2, 20))
+        time.sleep(0.1)
+    elif not act:
+        around = surroundings()
+        if around["front"] != win["id"]:
+            if not opts["may-disturb"]:
+                raise Fail("A key doesn't work in the background. Nothing was done. With --may-disturb the window comes to the front for a moment.")
+            desk("front", win["id"])
+        desk("key", win["id"], *keys)
+        if around["front"] and around["front"] != win["id"]:
+            time.sleep(0.2)
+            desk("front", around["front"])
+        return f"Pressed {' '.join(keys)} in {win['app']}. This app doesn't say what is in it: look with shot."
+    else:
+        act.may("A key")
+        act.front()
+    # no key ever goes into a password field
+    if any(q.focused and q.role == "password" for q in quiet(lambda: View(win, every=True).found, [])):
+        raise Fail("a password field has the keyboard. Archeon never fills those.")
+    desk("key", win["id"], *keys)
+    return act.done(f"Pressed {' '.join(keys)} in {win['app']}.", 0.3)
+
+
+def click(win, what, opts):
+    view = quiet(lambda: View(win, every=True))
+    point = re.fullmatch(r"\s*(\d+)\s*,\s*(\d+)\s*", what or "")
+    if not view and not point:
+        raise Fail(f"{win['app']} doesn't say what is in this window. Give a place from the picture: click W X,Y.")
+    e = None
+    if point:
+        x, y = int(point[1]), int(point[2])
+        inside = [q for q in view.found if q.box and q.box[0] <= x < q.box[0] + q.box[2] and q.box[1] <= y < q.box[1] + q.box[3] and q.role in PRESSABLE | {"password"}] if view else []
+        e = min(inside, key=lambda q: q.box[2] * q.box[3]) if inside else None
+    else:
+        hits = fits([q for q in view.found if wanted(q, opts["role"]) and not q.menu], what)
+        if not hits:
+            raise Fail(nothing(view, what))
+        e = one(hits, opts["nth"], f'"{what}"')
+        if not e.box:
+            raise Fail(f"{e.says()} doesn't say where it is.")
+    if e:
+        final(e, what, view, opts)
+    act = Act(win, view, opts) if view else None
+    if act:
+        act.may("A click")
+        act.front()
+    elif surroundings()["front"] != win["id"]:
+        if not opts["may-disturb"]:
+            raise Fail("A click doesn't work in the background. Nothing was done. With --may-disturb the window comes to the front for a moment.")
+        desk("front", win["id"])
+    if not point:
+        x, y, w, h = e.box
+        x, y = x + w / 2, y + h / 2
+        if not 0 <= y < win["frame"][3]:
+            raise Fail(f"{e.says()} is scrolled out of the window: scroll to it first.")
+    else:
+        w = h = 0
+    if act and e:
+        act.poke(e)
+    desk("click", win["id"], win["frame"][0] + x, win["frame"][1] + y, 2 if opts["double"] else 1, 3 if opts["right"] else 1)
+    did = f"Clicked {e.says() if e and not point else what} in {win['app']}."
+    return act.done(did, 0.35) if act else did + " Look with shot."
+
+
+def tree(win, opts):
+    view = View(win, every=opts["all"])
+    found = view.found
+    if opts["role"]:
+        found = [e for e in found if wanted(e, opts["role"])]
+    if opts["find"]:
+        found = [e for e in found if words(opts["find"]) in words(f"{e.label} {e.value}")]
+    if not opts["role"]:
+        found = [e for e in found if e.role != "scrollbar"]
+    limit = int(opts["limit"]) if opts["limit"].isdigit() else 150
+    where, lines = "", [f"{win['app']}: {short(win['title'], 120)}, {win['frame'][2]}x{win['frame'][3]}" + (", in front" if win["front"] else "")]
+    for e in found[:limit]:
+        inside = near(e)[5:]
+        if inside != where:
+            lines.append(f"[{inside.strip(chr(34))}]" if inside else "[window]")
+            where = inside
+        lines.append(e.says(True))
+    if len(found) > limit:
+        lines.append(f"… {len(found) - limit} more: --limit, --find or --role")
+    if view.outside:
+        lines.append(f"… {view.outside} parts are scrolled out of the window: --all")
+    if view.cut:
+        lines.append("… the window holds more than could be read in time")
+    if view.commands and not opts["role"] and not opts["find"]:
+        lines.append("Commands for press: " + ", ".join(sorted(view.commands)))
+    if len(lines) == 1:
+        lines.append("Nothing" + (" that fits." if opts["role"] or opts["find"] else " that says what it is. Look with shot."))
+    return "\n".join(lines)
+
+
+def windows():
+    found = desk("list")
+    lines = []
+    for w in found["windows"]:
+        marks = [m for m, on in (("in front", w["front"]), ("hidden", w["minimized"]), ("off limits", w["blind"]), ("a browser: look only", w["browser"] and not found["browsers"] and not w["blind"])) if on]
+        lines.append(f"{w['id']}  {w['app']}{'  ' + short(w['title'], 100) if w['title'] else ''}{'  (' + ', '.join(marks) + ')' if marks else ''}")
+    return "\n".join(lines) or "No window is open."
+
+
+FLAGS = {"all", "replace", "final", "may-disturb", "double", "right"}
+VALUES = {"role", "find", "limit", "nth", "menu", "field", "in"}
+VERBS = {"list": 0, "tree": 1, "shot": 1, "press": 2, "type": 2, "set": 3, "scroll": 2, "key": 99, "click": 2}
+
+
+def main(args):
+    if not args or args[0] not in VERBS:
+        sys.exit(__doc__)
+    verb, rest, plain, opts = args[0], args[1:], [], {**dict.fromkeys(FLAGS, False), **dict.fromkeys(VALUES, "")}
+    while rest:
+        a = rest.pop(0)
+        name, eq, value = a[2:].partition("=")
+        # after -- everything is text, also what looks like an option
+        if a == "--":
+            plain += rest
+            break
+        if a.startswith("--") and name in FLAGS and not eq:
+            opts[name] = True
+        elif a.startswith("--") and name in VALUES:
+            opts[name] = value if eq else rest.pop(0) if rest else sys.exit(f"--{name} needs a value.")
+        elif a.startswith("--"):
+            sys.exit(f"There is no {a}. Text that starts with -- goes after a lone --.")
+        else:
+            plain.append(a)
+    if len(plain) > VERBS[verb] or len(plain) < min(VERBS[verb], 1 if verb in ("press", "key") else 9):
+        sys.exit(f"{verb} doesn't take these {len(plain)} words: put a name or text into quotes.\n\n{__doc__}")
+    if verb == "list":
+        return windows()
+    acts = verb in ("press", "type", "set", "key", "click")
+    win = window(plain[0], acts)
+    # a covered window sleeps: wake it, or it says nothing and does nothing
+    desk("wake", win["id"])
+    if verb == "shot":
+        return desk("shot", win["id"])["file"]
+    if verb == "tree":
+        return tree(win, opts)
+    if verb == "press":
+        return press(win, plain[1] if len(plain) > 1 else "", opts)
+    if verb == "type":
+        return type_(win, plain[1], opts)
+    if verb == "set":
+        return set_(win, plain[1], plain[2], opts)
+    if verb == "scroll":
+        return scroll(win, plain[1], opts)
+    if verb == "key":
+        return key(win, plain[1:], opts)
+    return click(win, plain[1], opts)
+
+
+needs_session("app") if sys.argv[1:] else None
+import warnings  # noqa: E402
+
+warnings.simplefilter("ignore")
+try:
+    import gi
+
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+
+    Atspi.init()
+    Atspi.set_timeout(3000, 6000)
+    S = Atspi.StateType
+except (ImportError, ValueError):
+    sys.exit("The accessibility library is missing: install at-spi2-core and python-gobject.")
+try:
+    print(main(sys.argv[1:]))
+except Fail as why:
+    if getattr(Act, "now", None):
+        Act.now.back()
+    print(f"Failed: {why}")
+    sys.exit(1)
