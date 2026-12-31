@@ -76,12 +76,27 @@ const run = seconds => {
         seen.modes.add(pet.mode);
         seen.games.add(pet.lastPlay);
         assert.ok(Number.isFinite(pet.x + pet.y), 'he lost his place');
+        assert.ok(pet.Y.sc > .5 && pet.Y.sc < 1.6 && pet.Y.pu > .1 && pet.Y.pu < 2.5, `his eyes got out of hand: ${pet.Y.sc}, ${pet.Y.pu}`);
+        assert.ok(Math.abs(pet.sq) < 1 && Math.abs(pet.comp) < 1.1, `he is squashed out of shape: ${pet.sq}, ${pet.comp}`);
         assert.ok(pet.ghost || pet.x > -5 && pet.x < 1205 && pet.y > -200 && pet.y < 810, `he left the page: ${pet.x}, ${pet.y}`);
     }
 };
 const hand = (name, x, y) => pet.hit.emit(name, {get_button: () => 1, get_coords: () => [x, y]});
 
 run(5);
+// left alone he is drawn only a few times a second: every kind of rest, for ten minutes each
+values.activity = 0;
+for (const [sleepAfter, mood] of [[1e6, 'idle'], [5, 'sleep']]) {
+    values['sleep-after'] = sleepAfter;
+    pet._load();
+    pet._stop();
+    run(600);
+    assert.equal(pet.mood, mood);
+}
+values.activity = 90;
+values['sleep-after'] = 60;
+pet._load();
+pet.wake();
 for (let i = 0; i < 360; i++) {
     Main.world.pointer = [Math.random() * 1200, Math.random() * 800];
     globalThis.scrollY = i % 4 ? scrollY : Math.random() * 1400;

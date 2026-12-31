@@ -1,6 +1,6 @@
 {
 	"name": "archeon-pi-plugin",
-	"version": "0.2.0",
+	"version": "0.2.1",
 	"description": "Connects Archeon, the creature on the GNOME desktop, to sessions of the Archeon project, and asks through him before anything is changed, sent or deleted.",
 	"author": "realcgslav",
 	"repository": "github:realcgslav/archeon",

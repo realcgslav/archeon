@@ -1,3 +1,10 @@
+## [0.2.1]
+
+### Fixed
+
+- Left alone for a while, he flickered: his eyes vanished, grew over his whole face or turned him black. The springs of his face
+  swung up while he was drawn only a few times a second.
+
 ## [0.2.0]
 
 ### Added

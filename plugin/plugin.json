@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "realcgslav.archeon",
-	"version": "0.2.0",
+	"version": "0.2.1",
 	"title": "Archeon",
 	"description": "Connects Archeon, the creature on the GNOME desktop, to sessions of the Archeon project, and asks through him before anything is changed, sent or deleted.",
 	"requires": ["pi.harness", "pi.sessions", "pi.coding", "pi.mcp", "pi.providers"]

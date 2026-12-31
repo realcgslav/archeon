@@ -624,7 +624,12 @@ export class Pet {
         if (!Number.isFinite(this.x + this.y))
             this._lost();
         mend(this, SOUND);
-        mend(this.Y, {gx: 0, gy: 0, vx: 0, vy: 0, hx: 0, hy: 0});
+        mend(this.Y, {gx: 0, gy: 0, vx: 0, vy: 0, hx: 0, hy: 0, pu: 1, pv: 0, sc: 1, sv: 0, tilt: 0, q: 0, s: 0, dz: 0, br: 0});
+        // no eye is ever this big or small: a spring that got out of hand starts again
+        for (const [v, k] of [['pu', 'pv'], ['sc', 'sv']]) {
+            if (this.Y[v] < .2 || this.Y[v] > 3)
+                [this.Y[v], this.Y[k]] = [1, 0];
+        }
         const dt = this.slow ? Math.min(el, this.slowMs / 700) * this.slowPace : Math.min(.04, el);
         this._seat();
         const [mx, my] = global.get_pointer();
@@ -639,12 +644,17 @@ export class Pet {
             this.scanned = n;
         }
         const ws = this.around;
-        for (let i = 0; i < 2; i++)
-            this._phys(dt / 2, ws);
         // sleep and rest count real time, movement at most 40 ms per frame, or as slowly as the rest goes
         this.idle += el - dt;
-        this._mind(dt, ws);
-        this._limbs(dt);
+        // At rest a frame covers a long time. His springs only hold in short steps: in long ones they swing up until his
+        // eyes are bigger than the universe, and the whole of him turns black
+        const steps = Math.ceil(dt / .034), h = dt / steps;
+        for (let i = 0; i < steps; i++) {
+            this._phys(h / 2, ws);
+            this._phys(h / 2, ws);
+            this._mind(h, ws);
+            this._limbs(h);
+        }
         this._draw(ws);
         this._pace();
     }
